@@ -3,17 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>認証処理中 — ANIMOS PROJECT</title>
+  <title>認証処理中（デバッグ表示）— ANIMOS PROJECT</title>
 </head>
 <body>
+  <h2>Discord 認証コールバック確認</h2>
   <p id="statusText">認証情報を確認しています...</p>
+  <pre id="debugJson" style="background:#111;color:#eee;padding:12px;border-radius:8px;white-space:pre-wrap;"></pre>
 
   <script>
     const API_ENDPOINT = "https://script.google.com/macros/s/AKfycbxFlqm0MRpuU4GR81HBxl6qqBux9U3cJ1tJSEAbUTNDxmsto2M3FWnEnaL2xb73Hl9K/exec";
     const INDEX_URL = "https://animos-project.github.io/animos-ai-ui/index.html";
     const EXPECTED_ORIGIN = new URL(INDEX_URL).origin;
 
-    function finishAuth(result) {
+    function renderDebug(obj) {
+      const pre = document.getElementById("debugJson");
+      if (pre) {
+        pre.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+      }
+    }
+
+    function notifyParentOnly(result) {
       const payload = {
         authStatus: result.authStatus || "logged_out",
         sessionToken: result.sessionToken || "",
@@ -25,17 +34,7 @@
           { type: "ANIMOS_AUTH_RESULT", payload: payload },
           EXPECTED_ORIGIN
         );
-        window.close();
-        return;
       }
-
-      const target = new URL(INDEX_URL);
-      if (payload.authStatus === "authorized" && payload.sessionToken) {
-        target.searchParams.set("session_token", payload.sessionToken);
-      } else {
-        target.searchParams.set("auth_status", payload.authStatus);
-      }
-      window.location.replace(target.toString());
     }
 
     (async function run() {
@@ -46,7 +45,8 @@
 
       if (discordError) {
         document.getElementById("statusText").textContent = "認証がキャンセルまたは拒否されました。";
-        finishAuth({ authStatus: "logged_out", message: discordError });
+        renderDebug({ discordError, code, state });
+        notifyParentOnly({ authStatus: "logged_out", message: discordError });
         return;
       }
 
@@ -60,10 +60,12 @@
         const data = await res.json();
 
         document.getElementById("statusText").textContent = data.message || "完了しました。";
-        finishAuth(data);
-      } catch (_err) {
+        renderDebug({ httpStatus: res.status, response: data });
+        notifyParentOnly(data);
+      } catch (err) {
         document.getElementById("statusText").textContent = "認証処理中にエラーが発生しました。";
-        finishAuth({ authStatus: "logged_out", message: "Callback fetch error" });
+        renderDebug({ error: String(err) });
+        notifyParentOnly({ authStatus: "logged_out", message: "Callback fetch error" });
       }
     })();
   </script>
