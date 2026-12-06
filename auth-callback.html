@@ -3,126 +3,68 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ANIMOS PROJECT 認証処理中</title>
-  <style>
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      background: #070c16;
-      color: #f1f5f9;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
-    .box {
-      max-width: 420px;
-      padding: 24px;
-      border-radius: 12px;
-      background: #0f172a;
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      text-align: center;
-      line-height: 1.6;
-    }
-    .sub {
-      margin-top: 8px;
-      font-size: 13px;
-      color: #94a3b8;
-    }
-    a {
-      color: #38bdf8;
-    }
-  </style>
+  <title>認証処理中 — ANIMOS PROJECT</title>
 </head>
 <body>
-  <div class="box">
-    <div id="statusText">認証結果を確認しています...</div>
-    <div class="sub">自動的に元の画面へ戻ります。</div>
-    <div class="sub"><a id="fallbackLink" href="./index.html">自動で戻らない場合はこちら</a></div>
-  </div>
+  <p id="statusText">認証情報を確認しています...</p>
 
   <script>
-    (function () {
-      // 戻り先となる index.html のURL（同じディレクトリなら ./index.html）
-      const INDEX_URL = "./index.html";
+    const API_ENDPOINT = "https://script.google.com/macros/s/AKfycbxFlqm0MRpuU4GR81HBxl6qqBux9U3cJ1tJSEAbUTNDxmsto2M3FWnEnaL2xb73Hl9K/exec";
+    const INDEX_URL = "https://animos-project.github.io/animos-ai-ui/index.html";
+    const EXPECTED_ORIGIN = new URL(INDEX_URL).origin;
 
-      function parseResultFromUrl() {
-        const params = new URLSearchParams(window.location.search);
-        const hashParams = new URLSearchParams(
-          window.location.hash ? window.location.hash.slice(1) : ""
+    function finishAuth(result) {
+      const payload = {
+        authStatus: result.authStatus || "logged_out",
+        sessionToken: result.sessionToken || "",
+        message: result.message || ""
+      };
+
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(
+          { type: "ANIMOS_AUTH_RESULT", payload: payload },
+          EXPECTED_ORIGIN
         );
-
-        const getVal = (key) => params.get(key) || hashParams.get(key) || "";
-
-        const error = getVal("error");
-        const rawStatus = getVal("auth_status") || getVal("status");
-        const sessionToken = getVal("session_token") || getVal("sessionToken");
-        const userName = getVal("user_name") || getVal("userName");
-
-        let status = rawStatus;
-        if (!status) {
-          if (error === "access_denied") {
-            status = "forbidden";
-          } else if (sessionToken) {
-            status = "authorized";
-          } else {
-            status = "logged_out";
-          }
-        }
-
-        return {
-          type: "ANIMOS_AUTH_RESULT",
-          status: status,
-          sessionToken: sessionToken,
-          userName: userName
-        };
+        window.close();
+        return;
       }
 
-      function buildRedirectUrl(payload) {
-        const dest = new URL(INDEX_URL, window.location.href);
-
-        if (payload.status === "authorized" && payload.sessionToken) {
-          dest.searchParams.set("session_token", payload.sessionToken);
-          if (payload.userName) {
-            dest.searchParams.set("user_name", payload.userName);
-          }
-        } else if (payload.status === "forbidden") {
-          dest.searchParams.set("auth_status", "forbidden");
-        } else {
-          dest.searchParams.set("auth_status", "logged_out");
-        }
-
-        return dest.toString();
-      }
-
-      const payload = parseResultFromUrl();
-      const targetUrl = buildRedirectUrl(payload);
-      const linkEl = document.getElementById("fallbackLink");
-      const statusEl = document.getElementById("statusText");
-
-      if (linkEl) {
-        linkEl.href = targetUrl;
-      }
-
-      if (payload.status === "authorized") {
-        statusEl.textContent = "認証が完了しました。画面へ戻ります...";
-      } else if (payload.status === "forbidden") {
-        statusEl.textContent = "アクセス権限を確認しています。画面へ戻ります...";
+      const target = new URL(INDEX_URL);
+      if (payload.authStatus === "authorized" && payload.sessionToken) {
+        target.searchParams.set("session_token", payload.sessionToken);
       } else {
-        statusEl.textContent = "ログイン状態を確認しています。画面へ戻ります...";
+        target.searchParams.set("auth_status", payload.authStatus);
+      }
+      window.location.replace(target.toString());
+    }
+
+    (async function run() {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get("code") || "";
+      const state = params.get("state") || "";
+      const discordError = params.get("error") || "";
+
+      if (discordError) {
+        document.getElementById("statusText").textContent = "認証がキャンセルまたは拒否されました。";
+        finishAuth({ authStatus: "logged_out", message: discordError });
+        return;
       }
 
       try {
-        const targetOrigin = new URL(INDEX_URL, window.location.href).origin;
-        if (window.opener && !window.opener.closed) {
-          window.opener.postMessage(payload, targetOrigin);
-          window.close();
-          return;
-        }
-      } catch (_e) {
-        // postMessage が使えない場合は通常リダイレクトへフォールバック
-      }
+        const url = new URL(API_ENDPOINT);
+        url.searchParams.set("action", "auth_callback");
+        if (code) url.searchParams.set("code", code);
+        if (state) url.searchParams.set("state", state);
 
-      window.location.replace(targetUrl);
+        const res = await fetch(url.toString(), { method: "GET" });
+        const data = await res.json();
+
+        document.getElementById("statusText").textContent = data.message || "完了しました。";
+        finishAuth(data);
+      } catch (_err) {
+        document.getElementById("statusText").textContent = "認証処理中にエラーが発生しました。";
+        finishAuth({ authStatus: "logged_out", message: "Callback fetch error" });
+      }
     })();
   </script>
 </body>
