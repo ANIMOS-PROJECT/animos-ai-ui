@@ -894,7 +894,7 @@
   <script>
     const CONFIG = {
       API_ENDPOINT: "https://script.google.com/macros/s/AKfycbxFlqm0MRpuU4GR81HBxl6qqBux9U3cJ1tJSEAbUTNDxmsto2M3FWnEnaL2xb73Hl9K/exec",
-      AUTH_LOGIN_URL: "https://script.google.com/macros/s/AKfycbxFlqm0MRpuU4GR81HBxl6qqBux9U3cJ1tJSEAbUTNDxmsto2M3FWnEnaL2xb73Hl9K/exec",
+      CALLBACK_ORIGIN: "https://animos-project.github.io",
       SESSION_STORAGE_KEY: "animos_session_token_v1",
       MAX_PROMPT_LENGTH: 2000
     };
@@ -935,6 +935,13 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function formatNowTime() {
+      const d = new Date();
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `${hh}:${mm}`;
     }
 
     function setGreetingName(name) {
@@ -1040,7 +1047,7 @@
       head.className = "msg-head";
 
       const label = document.createElement("span");
-      label.textContent = `ANIMOS AI · ${(payload.mode || state.mode).toUpperCase()}`;
+      label.textContent = payload.title || `ANIMOS AI · ${(payload.mode || state.mode).toUpperCase()}`;
 
       const copyBtn = document.createElement("button");
       copyBtn.type = "button";
@@ -1082,7 +1089,7 @@
       card.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
-    async function verifySessionWithBackend(token) {
+    async function verifySessionWithBackend(token, fallbackUserName = "") {
       if (!token) {
         setAuthState("logged_out");
         return;
@@ -1098,8 +1105,8 @@
         });
         const data = await res.json();
         if (data && data.ok && data.authorized) {
-          setAuthState("authorized", token, extractUserName(data));
-        } else if (data && data.forbidden) {
+          setAuthState("authorized", token, extractUserName(data) || fallbackUserName);
+        } else if (data && (data.forbidden || data.authStatus === "forbidden")) {
           setAuthState("forbidden", token);
         } else {
           setAuthState("logged_out");
@@ -1109,14 +1116,52 @@
       }
     }
 
-    function openDiscordLogin() {
-      const popup = window.open(
-        CONFIG.AUTH_LOGIN_URL,
-        "animos_discord_auth",
-        "width=520,height=700,noopener=no"
-      );
-      if (!popup) {
-        window.location.href = CONFIG.AUTH_LOGIN_URL;
+    async function openDiscordLogin() {
+      if (state.busy) return;
+      state.busy = true;
+      el.loginBtn.disabled = true;
+      if (el.retryAuthBtn) el.retryAuthBtn.disabled = true;
+
+      let popup = null;
+      try {
+        popup = window.open("", "animos_discord_auth", "width=520,height=700,noopener=no");
+        const startUrl = `${CONFIG.API_ENDPOINT}?action=auth_start`;
+        const res = await fetch(startUrl, { method: "GET" });
+        const data = await res.json();
+
+        if (!data || !data.ok || !data.authUrl) {
+          if (popup && !popup.closed) popup.close();
+          alert("認証URLの取得に失敗しました。設定を確認してください。");
+          return;
+        }
+
+        if (popup && !popup.closed) {
+          popup.location.href = data.authUrl;
+        } else {
+          window.location.href = data.authUrl;
+        }
+      } catch (_) {
+        if (popup && !popup.closed) popup.close();
+        alert("認証開始中に通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.loginBtn.disabled = false;
+        if (el.retryAuthBtn) el.retryAuthBtn.disabled = false;
+      }
+    }
+
+    function applyAuthResultPayload(payload) {
+      if (!payload || typeof payload !== "object") return;
+      const status = payload.authStatus || "logged_out";
+      const token = payload.sessionToken || "";
+      const userName = extractUserName(payload);
+
+      if (status === "authorized" && token) {
+        verifySessionWithBackend(token, userName);
+      } else if (status === "forbidden") {
+        setAuthState("forbidden", token);
+      } else {
+        setAuthState("logged_out");
       }
     }
 
@@ -1135,58 +1180,58 @@
 
       state.busy = true;
       el.sendBtn.disabled = true;
-      appendUserMessage(raw);
       el.promptInput.value = "";
-
-      const nowTime = new Date().toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-      state.history.unshift({
-        title: raw.slice(0, 32),
-        mode: state.mode,
-        time: nowTime,
-        prompt: raw
-      });
-      state.history = state.history.slice(0, 15);
-      renderHistory();
+      appendUserMessage(raw);
 
       try {
         const res = await fetch(CONFIG.API_ENDPOINT, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
-            action: "chat",
             sessionToken: state.sessionToken,
             mode: state.mode,
             scope: el.scopeSelect.value,
-            message: raw
+            prompt: raw
           })
         });
+
         const data = await res.json();
 
-        if (res.status === 401 || data.unauthorized) {
+        if (res.status === 401 || data.authStatus === "logged_out") {
           setAuthState("logged_out");
           return;
         }
-        if (res.status === 403 || data.forbidden) {
+        if (res.status === 403 || data.authStatus === "forbidden") {
           setAuthState("forbidden", state.sessionToken);
           return;
         }
         if (!res.ok || !data.ok) {
           appendAssistantMessage({
             mode: state.mode,
-            answer: data.error || "応答の取得中に問題が発生しました。時間をおいて再度お試しください。"
+            answer: data.error || data.message || "応答の生成に失敗しました。"
           });
           return;
         }
 
+        const answerText = data.answer || data.result || "";
         appendAssistantMessage({
-          mode: data.mode || state.mode,
-          answer: data.answer || "",
+          mode: state.mode,
+          title: data.title || "",
+          answer: answerText,
           sources: data.sources || []
         });
+
+        state.history.unshift({
+          title: raw.slice(0, 32),
+          mode: state.mode,
+          time: formatNowTime()
+        });
+        state.history = state.history.slice(0, 20);
+        renderHistory();
       } catch (_) {
         appendAssistantMessage({
           mode: state.mode,
-          answer: "通信エラーが発生しました。ネットワーク状態またはGASの公開設定をご確認ください。"
+          answer: "サーバーとの通信に失敗しました。時間をおいて再度お試しください。"
         });
       } finally {
         state.busy = false;
@@ -1195,102 +1240,82 @@
       }
     }
 
-    // Event Listeners
-    el.toggleRailBtn.addEventListener("click", () => {
-      el.rail.classList.toggle("collapsed");
-    });
-
-    el.newChatBtn.addEventListener("click", () => {
-      el.threadList.innerHTML = "";
-      el.promptInput.value = "";
-      el.promptInput.focus();
-    });
-
-    document.querySelectorAll(".mode-tab").forEach((btn) => {
-      btn.addEventListener("click", () => setMode(btn.dataset.mode));
-    });
-
-    document.querySelectorAll(".rail .nav-item[data-mode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        setMode(btn.dataset.mode);
-        if (window.innerWidth <= 820) {
-          el.rail.classList.add("collapsed");
-        }
+    function bindEvents() {
+      el.toggleRailBtn.addEventListener("click", () => {
+        el.rail.classList.toggle("collapsed");
       });
-    });
 
-    document.querySelectorAll(".chip-card").forEach((card) => {
-      card.addEventListener("click", () => {
-        const targetMode = card.dataset.chipMode || "faq";
-        const targetPrompt = card.dataset.chipPrompt || "";
-        setMode(targetMode);
-        el.promptInput.value = targetPrompt;
+      el.newChatBtn.addEventListener("click", () => {
+        el.threadList.innerHTML = "";
         el.promptInput.focus();
       });
-    });
 
-    el.historyList.addEventListener("click", (ev) => {
-      const btn = ev.target.closest(".history-item");
-      if (!btn) return;
-      const idx = Number(btn.dataset.historyIndex);
-      const item = state.history[idx];
-      if (!item) return;
-      setMode(item.mode);
-      el.promptInput.value = item.prompt;
-      el.promptInput.focus();
-    });
+      el.loginBtn.addEventListener("click", openDiscordLogin);
+      el.retryAuthBtn.addEventListener("click", openDiscordLogin);
 
-    el.loginBtn.addEventListener("click", openDiscordLogin);
-    el.retryAuthBtn.addEventListener("click", openDiscordLogin);
-
-    el.logoutBtn.addEventListener("click", async () => {
-      const currentToken = state.sessionToken;
-      setAuthState("logged_out");
-      if (currentToken) {
-        try {
-          await fetch(CONFIG.API_ENDPOINT, {
-            method: "POST",
-            headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({ action: "auth_logout", sessionToken: currentToken })
-          });
-        } catch (_) {}
-      }
-    });
-
-    el.sendBtn.addEventListener("click", handleSend);
-
-    el.promptInput.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && !ev.shiftKey) {
-        ev.preventDefault();
-        handleSend();
-      }
-    });
-
-    // Listen auth result from popup or redirect
-    window.addEventListener("message", (ev) => {
-      if (!ev || !ev.data || ev.data.type !== "ANIMOS_AUTH_RESULT") return;
-      const msgName = extractUserName(ev.data);
-      if (ev.data.status === "authorized" && ev.data.sessionToken) {
-        setAuthState("authorized", ev.data.sessionToken, msgName);
-      } else if (ev.data.status === "forbidden") {
-        setAuthState("forbidden", ev.data.sessionToken || "");
-      } else {
+      el.logoutBtn.addEventListener("click", () => {
         setAuthState("logged_out");
-      }
-    });
+      });
 
-    // Initial boot check
-    (async function boot() {
+      document.querySelectorAll(".mode-tab, .rail .nav-item[data-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          setMode(btn.dataset.mode);
+        });
+      });
+
+      document.querySelectorAll(".chip-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          if (card.dataset.chipMode) {
+            setMode(card.dataset.chipMode);
+          }
+          if (card.dataset.chipPrompt) {
+            el.promptInput.value = card.dataset.chipPrompt;
+            el.promptInput.focus();
+          }
+        });
+      });
+
+      el.sendBtn.addEventListener("click", handleSend);
+
+      el.promptInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          handleSend();
+        }
+      });
+
+      window.addEventListener("message", (event) => {
+        if (event.origin !== CONFIG.CALLBACK_ORIGIN) return;
+        const msg = event.data;
+        if (!msg || msg.type !== "ANIMOS_AUTH_RESULT") return;
+        applyAuthResultPayload(msg.payload);
+      });
+    }
+
+    function initFromUrlOrStorage() {
       renderHistory();
-      setMode("faq");
+      bindEvents();
 
       const params = new URLSearchParams(window.location.search);
-      const urlToken = params.get("session_token") || "";
-      const urlStatus = params.get("auth_status") || "";
-      const urlUserName = params.get("user_name") || "";
+      const urlToken = params.get("session_token");
+      const urlStatus = params.get("auth_status");
 
-      if (urlToken || urlStatus || urlUserName) {
-        window.history.replaceState({}, document.title, window.location.pathname);
+      if (urlToken || urlStatus) {
+        try {
+          const cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete("session_token");
+          cleanUrl.searchParams.delete("auth_status");
+          window.history.replaceState({}, "", cleanUrl.toString());
+        } catch (_) {}
+      }
+
+      if (urlToken) {
+        verifySessionWithBackend(urlToken);
+        return;
+      }
+      if (urlStatus === "forbidden") {
+        setAuthState("forbidden");
+        return;
       }
 
       let savedToken = "";
@@ -1298,20 +1323,14 @@
         savedToken = sessionStorage.getItem(CONFIG.SESSION_STORAGE_KEY) || "";
       } catch (_) {}
 
-      const candidateToken = urlToken || savedToken;
-      if (urlStatus === "forbidden") {
-        setAuthState("forbidden", candidateToken);
-        return;
-      }
-      if (candidateToken) {
-        if (urlUserName) {
-          setGreetingName(urlUserName);
-        }
-        await verifySessionWithBackend(candidateToken);
+      if (savedToken) {
+        verifySessionWithBackend(savedToken);
       } else {
         setAuthState("logged_out");
       }
-    })();
+    }
+
+    initFromUrlOrStorage();
   </script>
 </body>
 </html>
