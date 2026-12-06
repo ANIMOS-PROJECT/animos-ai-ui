@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>認証処理中（デバッグ表示）— ANIMOS PROJECT</title>
+  <title>認証処理中 — ANIMOS PROJECT</title>
 </head>
 <body>
-  <h2>Discord 認証コールバック確認</h2>
+  <h2>Discord 認証コールバック</h2>
   <p id="statusText">認証情報を確認しています...</p>
   <pre id="debugJson" style="background:#111;color:#eee;padding:12px;border-radius:8px;white-space:pre-wrap;"></pre>
 
@@ -22,19 +22,32 @@
       }
     }
 
-    function notifyParentOnly(result) {
+    function finishAuth(result) {
       const payload = {
         authStatus: result.authStatus || "logged_out",
         sessionToken: result.sessionToken || "",
         message: result.message || ""
       };
 
-      if (window.opener && !window.opener.closed) {
-        window.opener.postMessage(
-          { type: "ANIMOS_AUTH_RESULT", payload: payload },
-          EXPECTED_ORIGIN
-        );
+      if (window.opener) {
+        try {
+          window.opener.postMessage(
+            { type: "ANIMOS_AUTH_RESULT", payload: payload },
+            EXPECTED_ORIGIN
+          );
+        } catch (_err) {}
+        // 動作確認中は閉じずに表示を残す（本番反映時に必要に応じて有効化）
+        // try { window.close(); } catch (_err) {}
+        return;
       }
+
+      const target = new URL(INDEX_URL);
+      if (payload.authStatus === "authorized" && payload.sessionToken) {
+        target.searchParams.set("session_token", payload.sessionToken);
+      } else {
+        target.searchParams.set("auth_status", payload.authStatus);
+      }
+      window.location.replace(target.toString());
     }
 
     (async function run() {
@@ -46,7 +59,7 @@
       if (discordError) {
         document.getElementById("statusText").textContent = "認証がキャンセルまたは拒否されました。";
         renderDebug({ discordError, code, state });
-        notifyParentOnly({ authStatus: "logged_out", message: discordError });
+        finishAuth({ authStatus: "logged_out", message: discordError });
         return;
       }
 
@@ -61,11 +74,11 @@
 
         document.getElementById("statusText").textContent = data.message || "完了しました。";
         renderDebug({ httpStatus: res.status, response: data });
-        notifyParentOnly(data);
+        finishAuth(data);
       } catch (err) {
         document.getElementById("statusText").textContent = "認証処理中にエラーが発生しました。";
         renderDebug({ error: String(err) });
-        notifyParentOnly({ authStatus: "logged_out", message: "Callback fetch error" });
+        finishAuth({ authStatus: "logged_out", message: "Callback fetch error" });
       }
     })();
   </script>
