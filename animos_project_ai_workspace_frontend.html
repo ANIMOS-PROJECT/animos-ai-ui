@@ -1,0 +1,1514 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ANIMOS PROJECT | AI Workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Noto Sans JP', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          },
+          colors: {
+            an: {
+              base: '#0c1529',
+              surface: '#111d38',
+              elevated: '#172748',
+              input: '#091020',
+              rail: '#0a1224',
+              cyan: '#22d3ee',
+              blue: '#2563eb',
+              lime: '#a3e635'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    :root {
+      --bg-base: #0c1529;
+      --bg-surface: #111d38;
+      --bg-elevated: #172748;
+      --bg-rail: #0a1224;
+      --bg-input: #091020;
+      --border-subtle: rgba(125, 211, 252, 0.15);
+      --border-strong: rgba(56, 189, 248, 0.35);
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+      --grad-brand: linear-gradient(135deg, #2563eb 0%, #22d3ee 52%, #a3e635 100%);
+      --grad-brand-soft: linear-gradient(135deg, rgba(37, 99, 235, 0.22) 0%, rgba(34, 211, 238, 0.16) 52%, rgba(163, 230, 53, 0.16) 100%);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background-color: var(--bg-base);
+      color: var(--text-primary);
+      font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+    }
+
+    body {
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(37, 99, 235, 0.18), transparent 38%),
+        radial-gradient(circle at 88% 14%, rgba(34, 211, 238, 0.1), transparent 34%),
+        radial-gradient(circle at 75% 88%, rgba(163, 230, 53, 0.06), transparent 42%);
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.22);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.36);
+    }
+
+    .brand-gradient-text {
+      background: var(--grad-brand);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .brand-btn-gradient {
+      background: var(--grad-brand);
+      color: #061021;
+      transition: filter 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+    }
+
+    .brand-btn-gradient:hover:not(:disabled) {
+      filter: brightness(1.08);
+      box-shadow: 0 6px 22px -4px rgba(34, 211, 238, 0.35);
+    }
+
+    .brand-btn-gradient:active:not(:disabled) {
+      transform: scale(0.985);
+    }
+
+    .glass-panel {
+      background: rgba(17, 29, 56, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .composer-shell {
+      background: rgba(17, 29, 56, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(125, 211, 252, 0.22);
+      box-shadow: 0 14px 36px -10px rgba(3, 8, 20, 0.75);
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    .composer-shell:focus-within {
+      border-color: rgba(34, 211, 238, 0.55);
+      box-shadow: 0 14px 38px -8px rgba(34, 211, 238, 0.18);
+    }
+
+    /* Sidebar responsive behavior */
+    .sidebar {
+      width: 280px;
+      flex-shrink: 0;
+      background-color: var(--bg-rail);
+      border-right: 1px solid var(--border-subtle);
+      transition: width 0.22s ease, transform 0.24s ease;
+    }
+
+    .sidebar.is-collapsed {
+      width: 0;
+      border-right-width: 0;
+      overflow: hidden;
+    }
+
+    @media (max-width: 767px) {
+      .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 40;
+        width: 280px;
+        transform: translateX(-100%);
+      }
+      .sidebar.is-mobile-open {
+        transform: translateX(0);
+        box-shadow: 12px 0 36px rgba(0, 0, 0, 0.55);
+      }
+      .sidebar.is-collapsed {
+        width: 280px;
+        border-right-width: 1px;
+        overflow: visible;
+      }
+    }
+
+    @keyframes pulseDot {
+      0%, 80%, 100% {
+        transform: scale(0.75);
+        opacity: 0.45;
+      }
+      40% {
+        transform: scale(1.05);
+        opacity: 1;
+      }
+    }
+
+    .typing-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      animation: pulseDot 1.3s infinite ease-in-out;
+    }
+    .typing-dot:nth-child(2) {
+      animation-delay: 0.18s;
+    }
+    .typing-dot:nth-child(3) {
+      animation-delay: 0.36s;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-cyan-400/25 selection:text-cyan-100">
+  <!-- Mobile Drawer Backdrop -->
+  <div
+    id="mobileBackdrop"
+    class="fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-xs hidden md:hidden"
+    aria-hidden="true"
+  ></div>
+
+  <div class="flex min-h-screen w-full overflow-x-hidden">
+    <!-- Collapsible Left Navigation Rail / Sidebar -->
+    <aside
+      id="sidebar"
+      aria-label="ワークスペースナビゲーション"
+      class="sidebar flex flex-col justify-between select-none"
+    >
+      <!-- Top Sidebar Section -->
+      <div class="flex flex-col min-h-0 flex-1 p-3.5 gap-3">
+        <!-- Brand Header inside Rail -->
+        <div class="flex items-center justify-between px-1 pt-0.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <!-- ANIMOS Shield + Node SVG Mark -->
+            <div class="w-8 h-8 rounded-lg bg-an-elevated border border-cyan-400/35 flex items-center justify-center shrink-0">
+              <svg width="20" height="20" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                <defs>
+                  <linearGradient id="railLogoGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#2563eb" />
+                    <stop offset="52%" stop-color="#22d3ee" />
+                    <stop offset="100%" stop-color="#a3e635" />
+                  </linearGradient>
+                </defs>
+                <path d="M14 2.5L24 6.5V13.5C24 19.8 19.8 24.4 14 26C8.2 24.4 4 19.8 4 13.5V6.5L14 2.5Z" stroke="url(#railLogoGrad)" stroke-width="2" />
+                <path d="M14 7.5L20 19.5H8L14 7.5Z" stroke="url(#railLogoGrad)" stroke-width="1.8" stroke-linejoin="round" />
+                <circle cx="14" cy="11.5" r="2" fill="#e0f2fe" />
+                <circle cx="10.5" cy="17.5" r="2" fill="#22d3ee" />
+                <circle cx="17.5" cy="17.5" r="2.2" fill="#a3e635" />
+                <line x1="14" y1="11.5" x2="10.5" y2="17.5" stroke="#38bdf8" stroke-width="1.2" />
+                <line x1="14" y1="11.5" x2="17.5" y2="17.5" stroke="#a3e635" stroke-width="1.2" />
+                <line x1="10.5" y1="17.5" x2="17.5" y2="17.5" stroke="#22d3ee" stroke-width="1.2" />
+              </svg>
+            </div>
+            <div class="truncate">
+              <div class="text-xs font-bold tracking-wider uppercase text-slate-100 truncate">ANIMOS PROJECT</div>
+              <div class="text-[11px] text-slate-400 truncate">Internal AI Hub</div>
+            </div>
+          </div>
+          <button
+            id="closeMobileSidebarBtn"
+            type="button"
+            class="md:hidden p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-an-elevated"
+            aria-label="サイドバーを閉じる"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- New Chat / New Draft Button -->
+        <button
+          id="newChatBtn"
+          type="button"
+          class="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-an-elevated hover:bg-slate-800 border border-cyan-400/25 text-sm font-medium text-slate-100 transition"
+        >
+          <span class="w-6 h-6 rounded-lg brand-btn-gradient flex items-center justify-center text-slate-950 font-bold shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14" />
+            </svg>
+          </span>
+          <span class="truncate">新しいチャット / 下書き</span>
+        </button>
+
+        <!-- Mode Quick Switches -->
+        <div class="space-y-1">
+          <div class="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            ワークスペース機能
+          </div>
+          <button
+            type="button"
+            data-quick-mode="faq"
+            class="quick-mode-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left transition border border-transparent"
+          >
+            <span class="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span>
+            <span class="truncate">FAQ Search（これなんだっけ？）</span>
+          </button>
+          <button
+            type="button"
+            data-quick-mode="mail"
+            class="quick-mode-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left transition border border-transparent"
+          >
+            <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0"></span>
+            <span class="truncate">Mail Templates（メールひな型）</span>
+          </button>
+          <button
+            type="button"
+            data-quick-mode="mtg"
+            class="quick-mode-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left transition border border-transparent"
+          >
+            <span class="w-2 h-2 rounded-full bg-lime-400 shrink-0"></span>
+            <span class="truncate">MTG Deck Builder（資料構成）</span>
+          </button>
+        </div>
+
+        <!-- Recent Sessions / Drafts List -->
+        <div class="flex flex-col min-h-0 flex-1 pt-1">
+          <div class="flex items-center justify-between px-2 mb-1.5">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              最近のスレッド
+            </span>
+            <span id="sessionCountBadge" class="text-[10px] px-1.5 py-0.5 rounded bg-an-elevated text-slate-400">
+              0
+            </span>
+          </div>
+          <div id="sessionList" class="flex-1 overflow-y-auto space-y-1 pr-0.5">
+            <!-- Populated dynamically via JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Footer: Auth State & UI Preview Toggles -->
+      <div class="p-3 border-t border-slate-800/90 bg-an-input/70 space-y-2.5">
+        <div class="flex items-center justify-between gap-2 px-1">
+          <span class="text-[11px] text-slate-400">認証状態</span>
+          <span
+            id="sidebarAuthPill"
+            class="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-an-elevated text-cyan-300 border border-cyan-400/25"
+          >
+            <span id="sidebarAuthDot" class="w-1.5 h-1.5 rounded-full bg-lime-400"></span>
+            <span id="sidebarAuthText">Authorized</span>
+          </span>
+        </div>
+
+        <div class="rounded-xl p-2 bg-an-surface/90 border border-slate-800">
+          <div class="text-[10px] text-slate-400 mb-1.5 px-0.5">
+            UI状態プレビュー（モック検証用）
+          </div>
+          <div class="grid grid-cols-3 gap-1" role="group" aria-label="認証状態プレビュー切替">
+            <button
+              type="button"
+              data-preview-auth="authorized"
+              class="preview-auth-btn py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition text-center"
+            >
+              認証済み
+            </button>
+            <button
+              type="button"
+              data-preview-auth="logged_out"
+              class="preview-auth-btn py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition text-center"
+            >
+              未ログイン
+            </button>
+            <button
+              type="button"
+              data-preview-auth="forbidden"
+              class="preview-auth-btn py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition text-center"
+            >
+              権限なし
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Area -->
+    <div class="flex-1 flex flex-col min-w-0 min-h-screen">
+      <!-- Top Bar -->
+      <header class="sticky top-0 z-20 h-14 px-4 flex items-center justify-between gap-3 glass-panel border-x-0 border-t-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button
+            id="toggleSidebarBtn"
+            type="button"
+            class="p-2 rounded-xl text-slate-300 hover:text-white hover:bg-an-elevated transition"
+            aria-label="サイドバーの開閉"
+          >
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-sm font-semibold tracking-wide text-slate-100 truncate">
+              ANIMOS AI
+            </span>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-an-elevated text-cyan-300 border border-cyan-400/20">
+              Discord Role Guard
+            </span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <span
+            id="headerUserChip"
+            class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-an-elevated text-slate-200 border border-slate-700/80"
+          >
+            <span class="w-2 h-2 rounded-full bg-lime-400"></span>
+            <span id="headerUserLabel">Role Verified</span>
+          </span>
+          <button
+            id="headerLoginBtn"
+            type="button"
+            class="hidden px-3.5 py-1.5 rounded-xl text-xs font-semibold brand-btn-gradient"
+          >
+            Discordでログイン
+          </button>
+          <button
+            id="headerLogoutBtn"
+            type="button"
+            class="px-3 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white bg-an-elevated/80 hover:bg-an-elevated border border-slate-700/70 transition"
+          >
+            ログアウト
+          </button>
+        </div>
+      </header>
+
+      <!-- State 1: Logged Out -->
+      <section
+        id="loggedOutState"
+        class="hidden flex-1 flex items-center justify-center p-6"
+      >
+        <div class="max-w-md w-full glass-panel rounded-3xl p-7 text-center space-y-5">
+          <div class="w-16 h-16 mx-auto rounded-2xl bg-an-elevated border border-cyan-400/35 flex items-center justify-center shadow-lg">
+            <svg width="36" height="36" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="lockLogoGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#2563eb" />
+                  <stop offset="52%" stop-color="#22d3ee" />
+                  <stop offset="100%" stop-color="#a3e635" />
+                </linearGradient>
+              </defs>
+              <path d="M14 2.5L24 6.5V13.5C24 19.8 19.8 24.4 14 26C8.2 24.4 4 19.8 4 13.5V6.5L14 2.5Z" stroke="url(#lockLogoGrad)" stroke-width="2" />
+              <path d="M14 7.5L20 19.5H8L14 7.5Z" stroke="url(#lockLogoGrad)" stroke-width="1.8" stroke-linejoin="round" />
+              <circle cx="14" cy="11.5" r="2" fill="#e0f2fe" />
+              <circle cx="10.5" cy="17.5" r="2" fill="#22d3ee" />
+              <circle cx="17.5" cy="17.5" r="2.2" fill="#a3e635" />
+            </svg>
+          </div>
+
+          <div class="space-y-1.5">
+            <h1 class="text-xl font-bold text-slate-100">Discord認証が必要です</h1>
+            <p class="text-sm text-slate-400 leading-relaxed">
+              ANIMOS PROJECT ワークスペースは、対象Discordサーバーで許可ロールを保有するメンバーのみ利用できます。
+            </p>
+          </div>
+
+          <button
+            id="mainLoginBtn"
+            type="button"
+            class="w-full py-3 px-5 rounded-xl text-sm font-bold brand-btn-gradient"
+          >
+            Discordでログイン
+          </button>
+
+          <p class="text-xs text-slate-500">
+            ※ 権限判定はサーバー／GAS側で検証されます。
+          </p>
+        </div>
+      </section>
+
+      <!-- State 2: Forbidden (No Required Role) -->
+      <section
+        id="forbiddenState"
+        class="hidden flex-1 flex items-center justify-center p-6"
+      >
+        <div class="max-w-md w-full rounded-3xl p-7 text-center space-y-4 bg-red-950/20 border border-red-400/30">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-red-500/15 border border-red-400/30 flex items-center justify-center text-red-300">
+            <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m0 3.75h.008M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+          </div>
+          <div class="space-y-1.5">
+            <h1 class="text-xl font-bold text-red-200">アクセス権限がありません</h1>
+            <p class="text-sm text-slate-300 leading-relaxed">
+              現在のアカウントでは必要なDiscordロールが確認できませんでした。ロール付与が必要な場合は管理者へお問い合わせください。
+            </p>
+          </div>
+          <button
+            id="forbiddenSwitchAccountBtn"
+            type="button"
+            class="px-4 py-2 rounded-xl text-xs font-semibold bg-an-elevated hover:bg-slate-800 text-slate-200 border border-slate-700 transition"
+          >
+            別アカウントで確認・再ログイン
+          </button>
+        </div>
+      </section>
+
+      <!-- State 3: Authorized Main Conversational Workspace -->
+      <main id="authorizedWorkspace" class="flex-1 flex flex-col min-h-0">
+        <!-- Scrollable Conversation / Welcome Stage -->
+        <div id="scrollStage" class="flex-1 overflow-y-auto px-4 pt-6 pb-44">
+          <div class="max-w-3xl mx-auto w-full space-y-6">
+            <!-- Empty Thread Welcome Header -->
+            <div id="welcomeHeader" class="pt-4 sm:pt-10 pb-2 space-y-6">
+              <div class="space-y-3">
+                <div class="inline-flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-an-surface/90 border border-cyan-400/25">
+                  <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="heroLogoGrad" x1="2" y1="2" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                        <stop offset="0%" stop-color="#2563eb" />
+                        <stop offset="52%" stop-color="#22d3ee" />
+                        <stop offset="100%" stop-color="#a3e635" />
+                      </linearGradient>
+                    </defs>
+                    <path d="M14 2.5L24 6.5V13.5C24 19.8 19.8 24.4 14 26C8.2 24.4 4 19.8 4 13.5V6.5L14 2.5Z" stroke="url(#heroLogoGrad)" stroke-width="2" />
+                    <path d="M14 7.5L20 19.5H8L14 7.5Z" stroke="url(#heroLogoGrad)" stroke-width="1.8" stroke-linejoin="round" />
+                    <circle cx="14" cy="11.5" r="2" fill="#e0f2fe" />
+                    <circle cx="10.5" cy="17.5" r="2" fill="#22d3ee" />
+                    <circle cx="17.5" cy="17.5" r="2.2" fill="#a3e635" />
+                    <line x1="14" y1="11.5" x2="10.5" y2="17.5" stroke="#38bdf8" stroke-width="1.2" />
+                    <line x1="14" y1="11.5" x2="17.5" y2="17.5" stroke="#a3e635" stroke-width="1.2" />
+                    <line x1="10.5" y1="17.5" x2="17.5" y2="17.5" stroke="#22d3ee" stroke-width="1.2" />
+                  </svg>
+                  <span class="text-xs font-semibold tracking-wider uppercase text-cyan-300">
+                    ANIMOS PROJECT WORKSPACE
+                  </span>
+                </div>
+
+                <h1 class="text-2xl sm:text-4xl font-bold tracking-tight leading-tight">
+                  <span class="brand-gradient-text">こんにちは、メンバー</span>
+                  <span class="block text-slate-100 text-xl sm:text-2xl font-semibold mt-1">
+                    「これなんだっけ？」の確認からメール・MTG資料の下書きまでお手伝いします。
+                  </span>
+                </h1>
+              </div>
+
+              <!-- Clickable Prompt Suggestion Chips -->
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button
+                  type="button"
+                  data-suggestion-mode="faq"
+                  data-suggestion-topic="general"
+                  data-suggestion-prompt="定例MTGの資料はいつまでに共有するルール？手順と期限を教えてください。"
+                  class="suggestion-chip group text-left p-4 rounded-2xl bg-an-surface/85 hover:bg-an-elevated border border-slate-800 hover:border-cyan-400/40 transition flex flex-col justify-between gap-3"
+                >
+                  <div class="space-y-1">
+                    <span class="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300">
+                      FAQ・ルール確認
+                    </span>
+                    <p class="text-xs sm:text-sm font-medium text-slate-200 group-hover:text-white leading-snug">
+                      定例MTGの資料共有期限と手順は？
+                    </p>
+                  </div>
+                  <span class="text-[11px] text-slate-400">「これなんだっけ？」を検索</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-suggestion-mode="mail"
+                  data-suggestion-audience="external"
+                  data-suggestion-purpose="request"
+                  data-suggestion-prompt="宛先は {{担当者名}}。来週水曜 17:00 までに確認事項の返信を丁寧にお願いするメール下書きを作って。"
+                  class="suggestion-chip group text-left p-4 rounded-2xl bg-an-surface/85 hover:bg-an-elevated border border-slate-800 hover:border-sky-400/40 transition flex flex-col justify-between gap-3"
+                >
+                  <div class="space-y-1">
+                    <span class="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300">
+                      メールひな型
+                    </span>
+                    <p class="text-xs sm:text-sm font-medium text-slate-200 group-hover:text-white leading-snug">
+                      社外向けの確認依頼メールを作成
+                    </p>
+                  </div>
+                  <span class="text-[11px] text-slate-400">{{プレースホルダー}}対応</span>
+                </button>
+
+                <button
+                  type="button"
+                  data-suggestion-mode="mtg"
+                  data-suggestion-mtgtype="weekly"
+                  data-suggestion-prompt="来週の定例MTG構成案を作成。議題：12月進捗共有、GitHubテンプレ整備状況、次週タスクと担当決め。"
+                  class="suggestion-chip group text-left p-4 rounded-2xl bg-an-surface/85 hover:bg-an-elevated border border-slate-800 hover:border-lime-400/40 transition flex flex-col justify-between gap-3"
+                >
+                  <div class="space-y-1">
+                    <span class="inline-block text-[11px] font-semibold px-2 py-0.5 rounded-md bg-lime-500/15 text-lime-300">
+                      MTG資料作成
+                    </span>
+                    <p class="text-xs sm:text-sm font-medium text-slate-200 group-hover:text-white leading-snug">
+                      定例MTGの資料構成案を整理
+                    </p>
+                  </div>
+                  <span class="text-[11px] text-slate-400">目的・論点・宿題を構造化</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Conversation Turns Stream -->
+            <div id="conversationStream" class="space-y-6">
+              <!-- Populated dynamically via JS -->
+            </div>
+          </div>
+        </div>
+
+        <!-- Sticky / Floating Gemini-Style Composer Bar -->
+        <div class="fixed bottom-0 right-0 left-0 md:left-auto z-20 pointer-events-none px-3 sm:px-6 pb-4 pt-2 bg-gradient-to-t from-an-base via-an-base/90 to-transparent" id="composerWrapper">
+          <div class="max-w-3xl mx-auto w-full pointer-events-auto">
+            <form id="composerForm" class="composer-shell rounded-3xl p-3 sm:p-3.5 space-y-2.5">
+              <!-- Top Row: Mode Selector Pills + Sub-Options -->
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1 bg-an-input p-1 rounded-2xl border border-slate-800" role="tablist" aria-label="タスクモード">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected="true"
+                    data-composer-mode="faq"
+                    class="composer-mode-btn px-3 py-1 rounded-xl text-xs font-semibold transition"
+                  >
+                    FAQ
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    data-composer-mode="mail"
+                    class="composer-mode-btn px-3 py-1 rounded-xl text-xs font-semibold transition"
+                  >
+                    メール
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected="false"
+                    data-composer-mode="mtg"
+                    class="composer-mode-btn px-3 py-1 rounded-xl text-xs font-semibold transition"
+                  >
+                    MTG資料
+                  </button>
+                </div>
+
+                <!-- Dynamic Sub-Option Controls -->
+                <div class="flex items-center gap-2 flex-wrap">
+                  <!-- FAQ Sub-option -->
+                  <div id="subOptFaq" class="flex items-center gap-1.5">
+                    <label for="subFaqTopic" class="text-[11px] text-slate-400">領域:</label>
+                    <select
+                      id="subFaqTopic"
+                      class="bg-an-input text-slate-200 text-xs rounded-xl px-2.5 py-1 border border-slate-700/80 focus:outline-none focus:border-cyan-400"
+                    >
+                      <option value="all">全ルール</option>
+                      <option value="general">基本・運営</option>
+                      <option value="expense">経費・申請</option>
+                      <option value="tools">ツール・権限</option>
+                    </select>
+                  </div>
+
+                  <!-- Mail Sub-options -->
+                  <div id="subOptMail" class="hidden flex items-center gap-1.5 flex-wrap">
+                    <select
+                      id="subMailAudience"
+                      aria-label="宛先区分"
+                      class="bg-an-input text-slate-200 text-xs rounded-xl px-2.5 py-1 border border-slate-700/80 focus:outline-none focus:border-cyan-400"
+                    >
+                      <option value="internal">社内・団体内</option>
+                      <option value="external">社外・取引先</option>
+                    </select>
+                    <select
+                      id="subMailPurpose"
+                      aria-label="メール目的・トーン"
+                      class="bg-an-input text-slate-200 text-xs rounded-xl px-2.5 py-1 border border-slate-700/80 focus:outline-none focus:border-cyan-400"
+                    >
+                      <option value="request">依頼・確認</option>
+                      <option value="announcement">案内・周知</option>
+                      <option value="follow">お礼・フォロー</option>
+                    </select>
+                  </div>
+
+                  <!-- MTG Sub-option -->
+                  <div id="subOptMtg" class="hidden flex items-center gap-1.5">
+                    <label for="subMtgType" class="text-[11px] text-slate-400">構成型:</label>
+                    <select
+                      id="subMtgType"
+                      class="bg-an-input text-slate-200 text-xs rounded-xl px-2.5 py-1 border border-slate-700/80 focus:outline-none focus:border-cyan-400"
+                    >
+                      <option value="weekly">定例MTG</option>
+                      <option value="proposal">企画・提案</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Middle Row: Auto-Expanding Textarea + Gradient Send Button -->
+              <div class="flex items-end gap-2.5">
+                <textarea
+                  id="promptInput"
+                  rows="1"
+                  maxlength="2400"
+                  placeholder="「これなんだっけ？」の質問や、メール・MTG資料の要点を入力（{{宛先名}} などのプレースホルダー推奨）..."
+                  class="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-500 resize-none max-h-44 leading-relaxed py-2 px-2 focus:outline-none"
+                ></textarea>
+
+                <button
+                  id="sendBtn"
+                  type="submit"
+                  class="w-10 h-10 rounded-2xl brand-btn-gradient flex items-center justify-center shrink-0 font-bold"
+                  aria-label="送信して下書きを生成"
+                >
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
+                </button>
+              </div>
+
+              <!-- Error Banner inside Composer -->
+              <div
+                id="composerError"
+                role="alert"
+                class="hidden text-xs text-red-300 bg-red-950/50 border border-red-400/30 rounded-xl px-3 py-2"
+              ></div>
+
+              <!-- Bottom Row: Security & Placeholder Guidance -->
+              <div class="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-400">
+                <span class="truncate">
+                  個人情報・機密データ・APIキーは入力せず、<code class="font-mono text-cyan-300/90">{{宛先名}}</code> 等のプレースホルダーを使用してください。
+                </span>
+                <span class="hidden sm:inline shrink-0 text-slate-500">Enterで送信 / Shift+Enterで改行</span>
+              </div>
+            </form>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Configure backend / GAS endpoints when ready. Leave empty to run realistic mock responses.
+      const CONFIG = {
+        API_ENDPOINT: '',
+        AUTH_LOGIN_URL: '',
+        // 本番運用時はフロントエンドのオリジン（例: 'https://example.github.io'）を指定して postMessage を検証可能にします
+        EXPECTED_AUTH_ORIGIN: ''
+      };
+
+      const SESSION_STORAGE_KEY = 'animos_session_token';
+
+      const MODE_META = {
+        faq: { label: 'FAQ Search', short: 'FAQ', accent: 'text-cyan-300' },
+        mail: { label: 'Mail Templates', short: 'メール', accent: 'text-sky-300' },
+        mtg: { label: 'MTG Deck Builder', short: 'MTG資料', accent: 'text-lime-300' }
+      };
+
+      const state = {
+        authStatus: 'authorized', // 'authorized' | 'logged_out' | 'forbidden'
+        sessionToken: '',
+        mode: 'faq', // 'faq' | 'mail' | 'mtg'
+        subOptions: {
+          faqTopic: 'all',
+          mailAudience: 'internal',
+          mailPurpose: 'request',
+          mtgType: 'weekly'
+        },
+        sessions: [
+          {
+            id: 'sess-initial',
+            title: '定例MTGの資料共有期限の確認',
+            mode: 'faq',
+            updatedAt: '今日',
+            turns: []
+          }
+        ],
+        activeSessionId: 'sess-initial',
+        isGenerating: false,
+        sidebarCollapsed: false,
+        mobileSidebarOpen: false
+      };
+
+      const dom = {
+        sidebar: document.getElementById('sidebar'),
+        mobileBackdrop: document.getElementById('mobileBackdrop'),
+        toggleSidebarBtn: document.getElementById('toggleSidebarBtn'),
+        closeMobileSidebarBtn: document.getElementById('closeMobileSidebarBtn'),
+        newChatBtn: document.getElementById('newChatBtn'),
+        quickModeBtns: Array.from(document.querySelectorAll('.quick-mode-btn')),
+        sessionList: document.getElementById('sessionList'),
+        sessionCountBadge: document.getElementById('sessionCountBadge'),
+        sidebarAuthPill: document.getElementById('sidebarAuthPill'),
+        sidebarAuthDot: document.getElementById('sidebarAuthDot'),
+        sidebarAuthText: document.getElementById('sidebarAuthText'),
+        previewAuthBtns: Array.from(document.querySelectorAll('.preview-auth-btn')),
+        headerUserChip: document.getElementById('headerUserChip'),
+        headerUserLabel: document.getElementById('headerUserLabel'),
+        headerLoginBtn: document.getElementById('headerLoginBtn'),
+        headerLogoutBtn: document.getElementById('headerLogoutBtn'),
+        loggedOutState: document.getElementById('loggedOutState'),
+        forbiddenState: document.getElementById('forbiddenState'),
+        authorizedWorkspace: document.getElementById('authorizedWorkspace'),
+        mainLoginBtn: document.getElementById('mainLoginBtn'),
+        forbiddenSwitchAccountBtn: document.getElementById('forbiddenSwitchAccountBtn'),
+        scrollStage: document.getElementById('scrollStage'),
+        welcomeHeader: document.getElementById('welcomeHeader'),
+        conversationStream: document.getElementById('conversationStream'),
+        suggestionChips: Array.from(document.querySelectorAll('.suggestion-chip')),
+        composerWrapper: document.getElementById('composerWrapper'),
+        composerForm: document.getElementById('composerForm'),
+        composerModeBtns: Array.from(document.querySelectorAll('.composer-mode-btn')),
+        subOptFaq: document.getElementById('subOptFaq'),
+        subOptMail: document.getElementById('subOptMail'),
+        subOptMtg: document.getElementById('subOptMtg'),
+        subFaqTopic: document.getElementById('subFaqTopic'),
+        subMailAudience: document.getElementById('subMailAudience'),
+        subMailPurpose: document.getElementById('subMailPurpose'),
+        subMtgType: document.getElementById('subMtgType'),
+        promptInput: document.getElementById('promptInput'),
+        sendBtn: document.getElementById('sendBtn'),
+        composerError: document.getElementById('composerError')
+      };
+
+      function getActiveSession() {
+        return state.sessions.find((s) => s.id === state.activeSessionId) || state.sessions[0];
+      }
+
+      function persistSessionToken(token) {
+        state.sessionToken = typeof token === 'string' ? token.trim() : '';
+        try {
+          if (state.sessionToken) {
+            sessionStorage.setItem(SESSION_STORAGE_KEY, state.sessionToken);
+          } else {
+            sessionStorage.removeItem(SESSION_STORAGE_KEY);
+          }
+        } catch (_e) {
+          // ストレージ利用不可環境でもメモリ上の state.sessionToken で継続
+        }
+      }
+
+      function loadSessionTokenFromStorage() {
+        try {
+          const saved = sessionStorage.getItem(SESSION_STORAGE_KEY);
+          if (saved && saved.trim()) {
+            state.sessionToken = saved.trim();
+          }
+        } catch (_e) {
+          // 無視
+        }
+      }
+
+      function consumeAuthTokenFromUrl() {
+        try {
+          const url = new URL(window.location.href);
+          const hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+          const queryParams = url.searchParams;
+
+          const token = hashParams.get('sessionToken') || queryParams.get('sessionToken') || '';
+          const status = hashParams.get('authStatus') || queryParams.get('authStatus') || '';
+
+          if (token || status) {
+            if (token) {
+              persistSessionToken(token);
+            }
+            if (['authorized', 'logged_out', 'forbidden'].indexOf(status) !== -1) {
+              state.authStatus = status;
+            } else if (token) {
+              state.authStatus = 'authorized';
+            }
+
+            // 履歴・アドレスバーからトークンや認証クエリを除去
+            hashParams.delete('sessionToken');
+            hashParams.delete('authStatus');
+            queryParams.delete('sessionToken');
+            queryParams.delete('authStatus');
+
+            const cleanHash = hashParams.toString();
+            const cleanSearch = queryParams.toString();
+            const cleanUrl =
+              url.pathname +
+              (cleanSearch ? '?' + cleanSearch : '') +
+              (cleanHash ? '#' + cleanHash : '');
+            window.history.replaceState({}, document.title, cleanUrl);
+          }
+        } catch (_e) {
+          // URL解析失敗時は安全にスキップ
+        }
+      }
+
+      function createSession(initialMode = state.mode) {
+        const id = 'sess-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        const newSess = {
+          id,
+          title: '新規スレッド（' + MODE_META[initialMode].short + '）',
+          mode: initialMode,
+          updatedAt: 'たった今',
+          turns: []
+        };
+        state.sessions.unshift(newSess);
+        state.activeSessionId = id;
+        return newSess;
+      }
+
+      function setComposerError(msg) {
+        if (!msg) {
+          dom.composerError.textContent = '';
+          dom.composerError.classList.add('hidden');
+          return;
+        }
+        dom.composerError.textContent = msg;
+        dom.composerError.classList.remove('hidden');
+      }
+
+      function autoResizeTextarea() {
+        const el = dom.promptInput;
+        el.style.height = 'auto';
+        el.style.height = Math.min(el.scrollHeight, 176) + 'px';
+      }
+
+      function syncComposerLayoutWithSidebar() {
+        const isDesktop = window.innerWidth >= 768;
+        if (isDesktop && !state.sidebarCollapsed) {
+          dom.composerWrapper.style.left = '280px';
+        } else {
+          dom.composerWrapper.style.left = '0px';
+        }
+      }
+
+      function setMobileSidebarOpen(open) {
+        state.mobileSidebarOpen = open;
+        dom.sidebar.classList.toggle('is-mobile-open', open);
+        dom.mobileBackdrop.classList.toggle('hidden', !open);
+      }
+
+      function toggleSidebar() {
+        if (window.innerWidth < 768) {
+          setMobileSidebarOpen(!state.mobileSidebarOpen);
+          return;
+        }
+        state.sidebarCollapsed = !state.sidebarCollapsed;
+        dom.sidebar.classList.toggle('is-collapsed', state.sidebarCollapsed);
+        syncComposerLayoutWithSidebar();
+      }
+
+      function setMode(nextMode) {
+        if (!MODE_META[nextMode]) return;
+        state.mode = nextMode;
+        setComposerError('');
+
+        dom.composerModeBtns.forEach((btn) => {
+          const active = btn.dataset.composerMode === nextMode;
+          btn.setAttribute('aria-selected', String(active));
+          if (active) {
+            btn.className = 'composer-mode-btn px-3 py-1 rounded-xl text-xs font-semibold transition brand-btn-gradient';
+          } else {
+            btn.className = 'composer-mode-btn px-3 py-1 rounded-xl text-xs font-semibold transition text-slate-400 hover:text-slate-100';
+          }
+        });
+
+        dom.quickModeBtns.forEach((btn) => {
+          const active = btn.dataset.quickMode === nextMode;
+          if (active) {
+            btn.className = 'quick-mode-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left transition bg-an-elevated text-cyan-200 border border-cyan-400/35';
+          } else {
+            btn.className = 'quick-mode-btn w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-left transition text-slate-400 hover:text-slate-100 hover:bg-an-surface border border-transparent';
+          }
+        });
+
+        dom.subOptFaq.classList.toggle('hidden', nextMode !== 'faq');
+        dom.subOptMail.classList.toggle('hidden', nextMode !== 'mail');
+        dom.subOptMtg.classList.toggle('hidden', nextMode !== 'mtg');
+      }
+
+      function renderAuth() {
+        const isAuthorized = state.authStatus === 'authorized';
+        const isLoggedOut = state.authStatus === 'logged_out';
+        const isForbidden = state.authStatus === 'forbidden';
+
+        dom.authorizedWorkspace.classList.toggle('hidden', !isAuthorized);
+        dom.loggedOutState.classList.toggle('hidden', !isLoggedOut);
+        dom.forbiddenState.classList.toggle('hidden', !isForbidden);
+
+        dom.headerUserChip.classList.toggle('hidden', !isAuthorized);
+        dom.headerLogoutBtn.classList.toggle('hidden', !isAuthorized);
+        dom.headerLoginBtn.classList.toggle('hidden', isAuthorized);
+
+        if (isAuthorized) {
+          dom.sidebarAuthText.textContent = 'Authorized';
+          dom.sidebarAuthDot.className = 'w-1.5 h-1.5 rounded-full bg-lime-400';
+          dom.sidebarAuthPill.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-an-elevated text-cyan-300 border border-cyan-400/25';
+          dom.headerUserLabel.textContent = 'Role Verified';
+        } else if (isLoggedOut) {
+          dom.sidebarAuthText.textContent = 'Logged Out';
+          dom.sidebarAuthDot.className = 'w-1.5 h-1.5 rounded-full bg-slate-400';
+          dom.sidebarAuthPill.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700';
+        } else {
+          dom.sidebarAuthText.textContent = 'Forbidden';
+          dom.sidebarAuthDot.className = 'w-1.5 h-1.5 rounded-full bg-red-400';
+          dom.sidebarAuthPill.className = 'inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-red-950/60 text-red-300 border border-red-400/30';
+        }
+
+        dom.previewAuthBtns.forEach((btn) => {
+          const active = btn.dataset.previewAuth === state.authStatus;
+          if (active) {
+            btn.className = 'preview-auth-btn py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition text-center brand-btn-gradient';
+          } else {
+            btn.className = 'preview-auth-btn py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition text-center bg-an-elevated text-slate-400 hover:text-slate-100';
+          }
+        });
+      }
+
+      function renderSessions() {
+        dom.sessionCountBadge.textContent = String(state.sessions.length);
+        dom.sessionList.textContent = '';
+
+        state.sessions.forEach((sess) => {
+          const isCurrent = sess.id === state.activeSessionId;
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = isCurrent
+            ? 'w-full text-left px-3 py-2 rounded-xl bg-an-elevated border border-cyan-400/30 text-slate-100 transition'
+            : 'w-full text-left px-3 py-2 rounded-xl hover:bg-an-surface border border-transparent text-slate-300 hover:text-slate-100 transition';
+
+          const titleEl = document.createElement('div');
+          titleEl.className = 'text-xs font-medium truncate';
+          titleEl.textContent = sess.title;
+
+          const metaEl = document.createElement('div');
+          metaEl.className = 'flex items-center justify-between gap-2 mt-0.5 text-[10px] text-slate-400';
+
+          const modeSpan = document.createElement('span');
+          modeSpan.className = MODE_META[sess.mode]?.accent || 'text-cyan-300';
+          modeSpan.textContent = MODE_META[sess.mode]?.short || 'FAQ';
+
+          const timeSpan = document.createElement('span');
+          timeSpan.textContent = sess.updatedAt;
+
+          metaEl.appendChild(modeSpan);
+          metaEl.appendChild(timeSpan);
+          btn.appendChild(titleEl);
+          btn.appendChild(metaEl);
+
+          btn.addEventListener('click', () => {
+            state.activeSessionId = sess.id;
+            setMode(sess.mode);
+            renderSessions();
+            renderConversation();
+            if (window.innerWidth < 768) {
+              setMobileSidebarOpen(false);
+            }
+          });
+
+          dom.sessionList.appendChild(btn);
+        });
+      }
+
+      function renderConversation() {
+        const session = getActiveSession();
+        const turns = session ? session.turns : [];
+
+        dom.welcomeHeader.classList.toggle('hidden', turns.length > 0);
+        dom.conversationStream.textContent = '';
+
+        turns.forEach((turn) => {
+          const turnWrap = document.createElement('div');
+          turnWrap.className = 'space-y-4';
+
+          // User Prompt Bubble
+          const userRow = document.createElement('div');
+          userRow.className = 'flex justify-end';
+
+          const userBubble = document.createElement('div');
+          userBubble.className = 'max-w-[88%] sm:max-w-[78%] rounded-2xl rounded-tr-sm px-4 py-3 bg-an-elevated border border-cyan-400/25 text-sm text-slate-100 space-y-1.5';
+
+          const userMeta = document.createElement('div');
+          userMeta.className = 'flex items-center justify-between gap-3 text-[11px] text-cyan-300/90 font-medium';
+          const modeTag = document.createElement('span');
+          modeTag.textContent = MODE_META[turn.mode]?.label || turn.mode;
+          const timeTag = document.createElement('span');
+          timeTag.className = 'text-slate-400 font-normal';
+          timeTag.textContent = turn.timestamp || '';
+          userMeta.appendChild(modeTag);
+          userMeta.appendChild(timeTag);
+
+          const userText = document.createElement('div');
+          userText.className = 'whitespace-pre-wrap break-words leading-relaxed';
+          userText.textContent = turn.prompt;
+
+          userBubble.appendChild(userMeta);
+          userBubble.appendChild(userText);
+          userRow.appendChild(userBubble);
+          turnWrap.appendChild(userRow);
+
+          // Assistant Response Card
+          const aiRow = document.createElement('div');
+          aiRow.className = 'flex items-start gap-3';
+
+          const avatar = document.createElement('div');
+          avatar.className = 'w-8 h-8 rounded-xl bg-an-surface border border-cyan-400/35 flex items-center justify-center shrink-0 mt-0.5';
+          avatar.innerHTML = `
+            <svg width="18" height="18" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+              <path d="M14 2.5L24 6.5V13.5C24 19.8 19.8 24.4 14 26C8.2 24.4 4 19.8 4 13.5V6.5L14 2.5Z" stroke="#22d3ee" stroke-width="2" />
+              <circle cx="14" cy="11.5" r="2.2" fill="#e0f2fe" />
+              <circle cx="10.5" cy="17.5" r="2" fill="#22d3ee" />
+              <circle cx="17.5" cy="17.5" r="2.2" fill="#a3e635" />
+            </svg>
+          `;
+
+          const card = document.createElement('div');
+          card.className = 'flex-1 min-w-0 rounded-2xl rounded-tl-sm p-4 sm:p-5 glass-panel space-y-3';
+
+          const cardHeader = document.createElement('div');
+          cardHeader.className = 'flex items-center justify-between gap-2 pb-2 border-b border-slate-800/80';
+
+          const cardTitle = document.createElement('div');
+          cardTitle.className = 'text-xs font-semibold text-cyan-300 truncate';
+          cardTitle.textContent = turn.responseTitle || '下書きレスポンス';
+
+          const actionGroup = document.createElement('div');
+          actionGroup.className = 'flex items-center gap-1.5 shrink-0';
+
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-medium bg-an-elevated hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition';
+          copyBtn.textContent = 'コピー';
+          copyBtn.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(turn.responseText || '');
+              copyBtn.textContent = 'コピー済み';
+              setTimeout(() => {
+                copyBtn.textContent = 'コピー';
+              }, 1400);
+            } catch (_e) {
+              setComposerError('クリップボードへのコピーに失敗しました。');
+            }
+          });
+
+          const useDraftBtn = document.createElement('button');
+          useDraftBtn.type = 'button';
+          useDraftBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-medium bg-an-elevated hover:bg-slate-700 text-sky-200 border border-slate-700/80 transition';
+          useDraftBtn.textContent = '入力欄に反映';
+          useDraftBtn.addEventListener('click', () => {
+            dom.promptInput.value = turn.responseText || '';
+            autoResizeTextarea();
+            dom.promptInput.focus();
+          });
+
+          const regenBtn = document.createElement('button');
+          regenBtn.type = 'button';
+          regenBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-medium bg-an-elevated hover:bg-slate-700 text-lime-200 border border-slate-700/80 transition';
+          regenBtn.textContent = '再生成';
+          regenBtn.addEventListener('click', () => {
+            if (!state.isGenerating) {
+              executePrompt(turn.prompt, turn.mode, turn.meta, turn.id);
+            }
+          });
+
+          actionGroup.appendChild(copyBtn);
+          actionGroup.appendChild(useDraftBtn);
+          actionGroup.appendChild(regenBtn);
+
+          cardHeader.appendChild(cardTitle);
+          cardHeader.appendChild(actionGroup);
+
+          const bodyEl = document.createElement('div');
+          bodyEl.className = 'whitespace-pre-wrap break-words text-sm text-slate-100 leading-relaxed';
+          if (turn.loading) {
+            const dotsWrap = document.createElement('div');
+            dotsWrap.className = 'flex items-center gap-2 py-2 text-xs text-slate-400';
+            ['bg-cyan-400', 'bg-sky-400', 'bg-lime-400'].forEach((cls) => {
+              const dot = document.createElement('span');
+              dot.className = 'typing-dot ' + cls;
+              dotsWrap.appendChild(dot);
+            });
+            const label = document.createElement('span');
+            label.textContent = 'ナレッジ・ひな型を参照して下書きを作成中...';
+            dotsWrap.appendChild(label);
+            bodyEl.appendChild(dotsWrap);
+          } else {
+            bodyEl.textContent = turn.responseText || '';
+          }
+
+          card.appendChild(cardHeader);
+          card.appendChild(bodyEl);
+          aiRow.appendChild(avatar);
+          aiRow.appendChild(card);
+          turnWrap.appendChild(aiRow);
+
+          dom.conversationStream.appendChild(turnWrap);
+        });
+
+        dom.scrollStage.scrollTop = dom.scrollStage.scrollHeight;
+      }
+
+      function buildMockReply(prompt, mode, meta) {
+        if (mode === 'faq') {
+          return {
+            title: 'FAQ参照回答（モック）',
+            text: [
+              '【確認結果（サンプル）】',
+              '対象領域：' + (meta.faqTopic || 'all') + ' / 質問：「' + prompt + '」',
+              '',
+              '・要点：共有期限や実施手順はリポジトリ内の knowledge/faq/ 配下ルールに基づきます。',
+              '・運用メモ：変更履歴がある場合は最新コミットの記載を優先して確認してください。',
+              '・参照元：knowledge/faq/general.md（モック応答）'
+            ].join('\n')
+          };
+        }
+
+        if (mode === 'mail') {
+          const audienceLabel = meta.mailAudience === 'external' ? '社外・取引先' : '社内・団体メンバー';
+          const purposeMap = {
+            request: '依頼・確認',
+            announcement: '案内・周知',
+            follow: 'お礼・フォロー'
+          };
+          return {
+            title: 'メール下書き（' + audienceLabel + ' / ' + (purposeMap[meta.mailPurpose] || '確認') + '）',
+            text: [
+              '件名：【ご確認のお願い】ANIMOS PROJECT に関するご連絡',
+              '',
+              '{{宛先名}} 様',
+              '',
+              meta.mailAudience === 'external'
+                ? 'いつも大変お世話になっております。ANIMOS PROJECT の {{担当者名}} です。'
+                : 'お疲れ様です。ANIMOS PROJECT の {{担当者名}} です。',
+              '',
+              '以下の内容についてご確認をお願いいたします。',
+              '・要点：' + prompt,
+              '・期限：{{期限（例：〇月〇日 17:00）}}',
+              '',
+              'ご不明点やご都合が合わない場合はお知らせください。',
+              '引き続きよろしくお願いいたします。'
+            ].join('\n')
+          };
+        }
+
+        const deckLabel = meta.mtgType === 'proposal' ? '企画・提案MTG構成' : '定例MTG構成';
+        return {
+          title: 'MTG資料構成案（' + deckLabel + '）',
+          text: [
+            '【' + deckLabel + ' ドラフト】',
+            '',
+            '1. 目的・ゴール',
+            '   ・今回のMTGで合意・整理したいこと',
+            '',
+            '2. 現状共有・インプット',
+            '   ・' + prompt,
+            '',
+            '3. 論点・検討事項',
+            '   ・優先度とスケジュール、リスク／懸念点（{{懸念点}}）',
+            '',
+            '4. 決定事項・ネクストアクション',
+            '   ・アクション1：{{タスク内容}}（担当：{{担当者名}} / 期限：{{期限}}）'
+          ].join('\n')
+        };
+      }
+
+      async function executePrompt(prompt, mode, meta, replaceTurnId = null) {
+        if (state.isGenerating) return;
+        setComposerError('');
+        state.isGenerating = true;
+        dom.sendBtn.disabled = true;
+
+        const session = getActiveSession();
+        const nowTime = new Date().toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+
+        if (session.turns.length === 0 && !replaceTurnId) {
+          session.title = prompt.slice(0, 28) + (prompt.length > 28 ? '…' : '');
+        }
+        session.mode = mode;
+        session.updatedAt = nowTime;
+
+        let targetTurn;
+        if (replaceTurnId) {
+          targetTurn = session.turns.find((t) => t.id === replaceTurnId);
+          if (targetTurn) {
+            targetTurn.loading = true;
+            targetTurn.timestamp = nowTime;
+          }
+        }
+
+        if (!targetTurn) {
+          targetTurn = {
+            id: 'turn-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5),
+            mode,
+            prompt,
+            meta: { ...meta },
+            timestamp: nowTime,
+            loading: true,
+            responseTitle: '',
+            responseText: ''
+          };
+          session.turns.push(targetTurn);
+        }
+
+        renderSessions();
+        renderConversation();
+
+        try {
+          if (!CONFIG.API_ENDPOINT) {
+            await new Promise((r) => setTimeout(r, 420));
+            const mock = buildMockReply(prompt, mode, meta);
+            targetTurn.responseTitle = mock.title;
+            targetTurn.responseText = mock.text;
+            targetTurn.loading = false;
+            renderConversation();
+            return;
+          }
+
+          const res = await fetch(CONFIG.API_ENDPOINT, {
+            method: 'POST',
+            // GAS WebアプリとのクロスオリジンPOSTでプリフライトを回避しやすくするため text/plain を使用（中身はJSON）
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              mode,
+              prompt,
+              options: meta,
+              sessionId: session.id,
+              sessionToken: state.sessionToken || ''
+            })
+          });
+
+          if (res.status === 401) {
+            persistSessionToken('');
+            state.authStatus = 'logged_out';
+            renderAuth();
+            return;
+          }
+          if (res.status === 403) {
+            state.authStatus = 'forbidden';
+            renderAuth();
+            return;
+          }
+          if (res.status === 429) {
+            targetTurn.loading = false;
+            session.turns = session.turns.filter((t) => t.id !== targetTurn.id);
+            setComposerError('リクエスト上限に達しました。しばらく時間をおいてから再試行してください。');
+            renderConversation();
+            return;
+          }
+          if (!res.ok) {
+            throw new Error('HTTP_' + res.status);
+          }
+
+          const data = await res.json();
+          if (data.authStatus === 'logged_out') {
+            persistSessionToken('');
+            state.authStatus = 'logged_out';
+            renderAuth();
+            return;
+          }
+          if (data.authStatus === 'forbidden') {
+            state.authStatus = 'forbidden';
+            renderAuth();
+            return;
+          }
+
+          targetTurn.responseTitle = typeof data.title === 'string' && data.title ? data.title : 'AIレスポンス';
+          targetTurn.responseText = typeof data.result === 'string' ? data.result : '';
+          targetTurn.loading = false;
+          renderConversation();
+        } catch (_err) {
+          targetTurn.loading = false;
+          targetTurn.responseTitle = '通信エラー';
+          targetTurn.responseText = 'バックエンド／GASとの通信に失敗しました。エンドポイント設定やネットワークを確認してください。';
+          renderConversation();
+        } finally {
+          state.isGenerating = false;
+          dom.sendBtn.disabled = false;
+        }
+      }
+
+      function handleLoginTrigger() {
+        setComposerError('');
+        if (CONFIG.AUTH_LOGIN_URL) {
+          const popup = window.open(
+            CONFIG.AUTH_LOGIN_URL,
+            'animos_discord_auth',
+            'width=520,height=680,noopener=no,noreferrer=no'
+          );
+          if (!popup) {
+            window.location.href = CONFIG.AUTH_LOGIN_URL;
+          }
+          return;
+        }
+        state.authStatus = 'authorized';
+        renderAuth();
+      }
+
+      function handleLogoutTrigger() {
+        persistSessionToken('');
+        state.authStatus = 'logged_out';
+        renderAuth();
+      }
+
+      window.addEventListener('message', (event) => {
+        if (CONFIG.EXPECTED_AUTH_ORIGIN && event.origin !== CONFIG.EXPECTED_AUTH_ORIGIN) {
+          return;
+        }
+        const msg = event.data;
+        if (!msg || msg.type !== 'ANIMOS_AUTH_RESULT' || !msg.payload) {
+          return;
+        }
+        const nextStatus = msg.payload.authStatus;
+        if (['authorized', 'logged_out', 'forbidden'].indexOf(nextStatus) !== -1) {
+          state.authStatus = nextStatus;
+        }
+        if (typeof msg.payload.sessionToken === 'string') {
+          persistSessionToken(msg.payload.sessionToken);
+        }
+        if (msg.payload.message && state.authStatus !== 'authorized') {
+          setComposerError(String(msg.payload.message));
+        }
+        renderAuth();
+      });
+
+      // Bind events
+      dom.toggleSidebarBtn.addEventListener('click', toggleSidebar);
+      dom.closeMobileSidebarBtn.addEventListener('click', () => setMobileSidebarOpen(false));
+      dom.mobileBackdrop.addEventListener('click', () => setMobileSidebarOpen(false));
+      window.addEventListener('resize', syncComposerLayoutWithSidebar);
+
+      dom.newChatBtn.addEventListener('click', () => {
+        createSession(state.mode);
+        setComposerError('');
+        renderSessions();
+        renderConversation();
+        if (window.innerWidth < 768) {
+          setMobileSidebarOpen(false);
+        }
+        dom.promptInput.focus();
+      });
+
+      dom.quickModeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setMode(btn.dataset.quickMode);
+          if (window.innerWidth < 768) {
+            setMobileSidebarOpen(false);
+          }
+          dom.promptInput.focus();
+        });
+      });
+
+      dom.composerModeBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setMode(btn.dataset.composerMode);
+          dom.promptInput.focus();
+        });
+      });
+
+      dom.subFaqTopic.addEventListener('change', (e) => {
+        state.subOptions.faqTopic = e.target.value;
+      });
+      dom.subMailAudience.addEventListener('change', (e) => {
+        state.subOptions.mailAudience = e.target.value;
+      });
+      dom.subMailPurpose.addEventListener('change', (e) => {
+        state.subOptions.mailPurpose = e.target.value;
+      });
+      dom.subMtgType.addEventListener('change', (e) => {
+        state.subOptions.mtgType = e.target.value;
+      });
+
+      dom.previewAuthBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.authStatus = btn.dataset.previewAuth;
+          renderAuth();
+        });
+      });
+
+      dom.headerLoginBtn.addEventListener('click', handleLoginTrigger);
+      dom.mainLoginBtn.addEventListener('click', handleLoginTrigger);
+      dom.forbiddenSwitchAccountBtn.addEventListener('click', handleLoginTrigger);
+      dom.headerLogoutBtn.addEventListener('click', handleLogoutTrigger);
+
+      dom.suggestionChips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const m = chip.dataset.suggestionMode || 'faq';
+          setMode(m);
+          if (chip.dataset.suggestionTopic) {
+            state.subOptions.faqTopic = chip.dataset.suggestionTopic;
+            dom.subFaqTopic.value = chip.dataset.suggestionTopic;
+          }
+          if (chip.dataset.suggestionAudience) {
+            state.subOptions.mailAudience = chip.dataset.suggestionAudience;
+            dom.subMailAudience.value = chip.dataset.suggestionAudience;
+          }
+          if (chip.dataset.suggestionPurpose) {
+            state.subOptions.mailPurpose = chip.dataset.suggestionPurpose;
+            dom.subMailPurpose.value = chip.dataset.suggestionPurpose;
+          }
+          if (chip.dataset.suggestionMtgtype) {
+            state.subOptions.mtgType = chip.dataset.suggestionMtgtype;
+            dom.subMtgType.value = chip.dataset.suggestionMtgtype;
+          }
+          dom.promptInput.value = chip.dataset.suggestionPrompt || '';
+          autoResizeTextarea();
+          dom.promptInput.focus();
+        });
+      });
+
+      dom.promptInput.addEventListener('input', autoResizeTextarea);
+      dom.promptInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          dom.composerForm.requestSubmit();
+        }
+      });
+
+      dom.composerForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (state.authStatus !== 'authorized') {
+          setComposerError('認証状態を確認してください。');
+          return;
+        }
+        const text = dom.promptInput.value.trim();
+        if (!text) {
+          setComposerError('質問や作成したい下書きの要点を入力してください。');
+          return;
+        }
+        dom.promptInput.value = '';
+        autoResizeTextarea();
+        executePrompt(text, state.mode, state.subOptions);
+      });
+
+      // Initial render
+      loadSessionTokenFromStorage();
+      consumeAuthTokenFromUrl();
+      setMode(state.mode);
+      renderAuth();
+      renderSessions();
+      renderConversation();
+      syncComposerLayoutWithSidebar();
+    })();
+  </script>
+</body>
+</html>
