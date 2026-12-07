@@ -1089,3 +1089,414 @@
         el.authErrorBox.textContent = "";
         el.authErrorBox.classList.add("hidden");
         return;
+      }
+      el.authErrorBox.textContent = msg;
+      el.authErrorBox.classList.remove("hidden");
+    }
+
+    function setGreetingName(name) {
+      const clean = String(name || "").trim().slice(0, 40);
+      state.userName = clean;
+      if (el.userGreetingName) {
+        el.userGreetingName.textContent = clean || "メンバー";
+      }
+      try {
+        if (clean) {
+          sessionStorage.setItem(CONFIG.USER_STORAGE_KEY, clean);
+        } else {
+          sessionStorage.removeItem(CONFIG.USER_STORAGE_KEY);
+        }
+      } catch (_) {}
+    }
+
+    function setAuthTab(tab) {
+      if (!["login", "register"].includes(tab)) return;
+      state.authTab = tab;
+      showAuthError("");
+
+      const isRegister = tab === "register";
+      el.tabLogin.classList.toggle("active", !isRegister);
+      el.tabRegister.classList.toggle("active", isRegister);
+
+      el.authCardTitle.textContent = isRegister
+        ? "ANIMOS PROJECT 新規会員登録"
+        : "ANIMOS PROJECT AIワークスペースへログイン";
+
+      el.authCardDesc.textContent = isRegister
+        ? "ユーザー名と任意のパスワード（8文字以上）を設定してアカウントを作成します。"
+        : "登録済みのユーザー名とパスワードでログインしてください。アカウントをお持ちでない場合は「新規登録」から作成できます。";
+
+      el.authPassword.setAttribute("autocomplete", isRegister ? "new-password" : "current-password");
+      el.passwordHint.textContent = isRegister
+        ? "8〜128文字で自分で決めるパスワードを入力してください。"
+        : "登録したパスワードを入力してください。";
+
+      el.confirmPasswordGroup.classList.toggle("hidden", !isRegister);
+      el.authPasswordConfirm.required = isRegister;
+      if (!isRegister) {
+        el.authPasswordConfirm.value = "";
+      }
+      el.authSubmitBtn.textContent = isRegister ? "アカウント登録して開始" : "ログイン";
+    }
+
+    function setAuthState(nextStatus, token = "", userName = "") {
+      state.authStatus = nextStatus;
+      if (token) {
+        state.sessionToken = token;
+        try {
+          sessionStorage.setItem(CONFIG.SESSION_STORAGE_KEY, token);
+        } catch (_) {}
+      } else if (nextStatus === "logged_out") {
+        state.sessionToken = "";
+        setGreetingName("");
+        try {
+          sessionStorage.removeItem(CONFIG.SESSION_STORAGE_KEY);
+        } catch (_) {}
+      }
+
+      if (nextStatus === "authorized") {
+        setGreetingName(userName || state.userName);
+      } else if (nextStatus === "logged_out") {
+        setGreetingName("");
+      }
+
+      el.loggedOutView.classList.toggle("hidden", nextStatus !== "logged_out");
+      el.forbiddenView.classList.toggle("hidden", nextStatus !== "forbidden");
+      el.authorizedView.classList.toggle("hidden", nextStatus !== "authorized");
+
+      el.roleChip.classList.toggle("hidden", nextStatus !== "authorized");
+      el.logoutBtn.classList.toggle("hidden", nextStatus === "logged_out");
+
+      if (nextStatus === "authorized") {
+        el.railAuthBadge.textContent = "Authorized";
+        el.railAuthBadge.className = "badge-ok";
+      } else if (nextStatus === "forbidden") {
+        el.railAuthBadge.textContent = "利用停止";
+        el.railAuthBadge.className = "badge-err";
+      } else {
+        el.railAuthBadge.textContent = "未ログイン";
+        el.railAuthBadge.className = "badge-warn";
+      }
+    }
+
+    function setMode(mode) {
+      if (!["faq", "mail", "mtg"].includes(mode)) return;
+      state.mode = mode;
+
+      document.querySelectorAll(".mode-tab").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mode === mode);
+      });
+      document.querySelectorAll(".rail .nav-item[data-mode]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mode === mode);
+      });
+    }
+
+    function renderHistory() {
+      if (!state.history.length) {
+        el.historyList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:6px;">まだ履歴はありません</div>`;
+        return;
+      }
+      el.historyList.innerHTML = state.history
+        .map((item, idx) => {
+          const modeLabel = item.mode.toUpperCase();
+          return `
+            <button class="history-item" type="button" data-history-index="${idx}">
+              <span class="history-title">${escapeHtml(item.title)}</span>
+              <span class="history-meta"><span>${escapeHtml(modeLabel)}</span><span>${escapeHtml(item.time)}</span></span>
+            </button>
+          `;
+        })
+        .join("");
+    }
+
+    function appendUserMessage(text) {
+      const div = document.createElement("div");
+      div.className = "msg-user";
+      div.textContent = text;
+      el.threadList.appendChild(div);
+      return div;
+    }
+
+    function appendAssistantMessage(payload) {
+      const card = document.createElement("div");
+      card.className = "msg-assistant";
+
+      const head = document.createElement("div");
+      head.className = "msg-head";
+
+      const label = document.createElement("span");
+      label.textContent = payload.title || `ANIMOS AI · ${(payload.mode || state.mode).toUpperCase()}`;
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "copy-btn";
+      copyBtn.textContent = "コピー";
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(payload.answer || "");
+          copyBtn.textContent = "コピー済";
+          setTimeout(() => { copyBtn.textContent = "コピー"; }, 1400);
+        } catch (_) {
+          copyBtn.textContent = "失敗";
+        }
+      });
+
+      head.appendChild(label);
+      head.appendChild(copyBtn);
+
+      const body = document.createElement("div");
+      body.className = "msg-body";
+      body.textContent = payload.answer || "";
+
+      card.appendChild(head);
+      card.appendChild(body);
+
+      if (Array.isArray(payload.sources) && payload.sources.length > 0) {
+        const sourcesWrap = document.createElement("div");
+        sourcesWrap.className = "msg-sources";
+        payload.sources.forEach((src) => {
+          const tag = document.createElement("span");
+          tag.className = "source-tag";
+          tag.textContent = src;
+          sourcesWrap.appendChild(tag);
+        });
+        card.appendChild(sourcesWrap);
+      }
+
+      el.threadList.appendChild(card);
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    async function postApi(bodyObj) {
+      const res = await fetch(CONFIG.API_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(bodyObj)
+      });
+      return res.json();
+    }
+
+    async function verifySessionWithBackend(token, fallbackUserName = "") {
+      if (!token) {
+        setAuthState("logged_out");
+        return;
+      }
+      try {
+        const data = await postApi({
+          action: "auth_verify",
+          sessionToken: token
+        });
+        if (data && data.ok && data.authorized) {
+          setAuthState("authorized", token, data.username || fallbackUserName);
+        } else if (data && (data.forbidden || data.authStatus === "forbidden")) {
+          setAuthState("forbidden", token);
+        } else {
+          setAuthState("logged_out");
+        }
+      } catch (_) {
+        setAuthState("logged_out");
+      }
+    }
+
+    async function handleAuthSubmit(event) {
+      event.preventDefault();
+      if (state.busy) return;
+
+      showAuthError("");
+      const username = String(el.authUsername.value || "").trim().toLowerCase();
+      const password = String(el.authPassword.value || "");
+      const isRegister = state.authTab === "register";
+
+      if (!/^[a-z0-9_.-]{3,32}$/.test(username)) {
+        showAuthError("ユーザー名は3〜32文字の半角英数字・._-で入力してください。");
+        return;
+      }
+      if (password.length < 8 || password.length > 128) {
+        showAuthError("パスワードは8〜128文字で入力してください。");
+        return;
+      }
+      if (isRegister) {
+        const confirmPass = String(el.authPasswordConfirm.value || "");
+        if (password !== confirmPass) {
+          showAuthError("確認用パスワードが一致しません。");
+          return;
+        }
+      }
+
+      state.busy = true;
+      el.authSubmitBtn.disabled = true;
+
+      try {
+        const data = await postApi({
+          action: isRegister ? "register" : "login",
+          username: username,
+          password: password
+        });
+
+        if (data && data.ok && data.sessionToken) {
+          el.authPassword.value = "";
+          el.authPasswordConfirm.value = "";
+          setAuthState("authorized", data.sessionToken, data.username || username);
+        } else if (data && data.authStatus === "forbidden") {
+          setAuthState("forbidden");
+        } else {
+          showAuthError((data && data.message) || "認証に失敗しました。入力内容をご確認ください。");
+        }
+      } catch (_) {
+        showAuthError("通信エラーが発生しました。時間をおいて再度お試しください。");
+      } finally {
+        state.busy = false;
+        el.authSubmitBtn.disabled = false;
+      }
+    }
+
+    async function sendPrompt() {
+      if (state.busy || state.authStatus !== "authorized") return;
+
+      const text = String(el.promptInput.value || "").trim();
+      if (!text) return;
+      if (text.length > CONFIG.MAX_PROMPT_LENGTH) return;
+
+      state.busy = true;
+      el.sendBtn.disabled = true;
+      el.promptInput.value = "";
+
+      appendUserMessage(text);
+
+      try {
+        const data = await postApi({
+          sessionToken: state.sessionToken,
+          mode: state.mode,
+          scope: el.scopeSelect.value,
+          prompt: text
+        });
+
+        if (data && data.ok) {
+          const answerText = data.answer || data.result || "";
+          const titleText = data.title || `ANIMOS AI · ${state.mode.toUpperCase()}`;
+          appendAssistantMessage({
+            title: titleText,
+            answer: answerText,
+            mode: state.mode,
+            sources: data.sources || []
+          });
+          state.history.unshift({
+            title: text.slice(0, 36),
+            mode: state.mode,
+            time: formatNowTime(),
+            prompt: text,
+            answer: answerText,
+            sources: data.sources || []
+          });
+          if (state.history.length > 20) state.history.pop();
+          renderHistory();
+        } else if (data && data.authStatus === "forbidden") {
+          setAuthState("forbidden");
+        } else if (data && data.authStatus === "logged_out") {
+          setAuthState("logged_out");
+          showAuthError("セッションが切れました。再度ログインしてください。");
+        } else {
+          appendAssistantMessage({
+            title: "エラー",
+            answer: (data && data.error) || "応答の取得に失敗しました。",
+            mode: state.mode
+          });
+        }
+      } catch (_) {
+        appendAssistantMessage({
+          title: "通信エラー",
+          answer: "サーバーとの通信に失敗しました。",
+          mode: state.mode
+        });
+      } finally {
+        state.busy = false;
+        el.sendBtn.disabled = false;
+      }
+    }
+
+    function bindEvents() {
+      el.toggleRailBtn.addEventListener("click", () => {
+        el.rail.classList.toggle("collapsed");
+      });
+
+      el.newChatBtn.addEventListener("click", () => {
+        el.threadList.innerHTML = "";
+        el.promptInput.focus();
+      });
+
+      document.querySelectorAll("[data-mode]").forEach((btn) => {
+        btn.addEventListener("click", () => setMode(btn.dataset.mode));
+      });
+
+      el.tabLogin.addEventListener("click", () => setAuthTab("login"));
+      el.tabRegister.addEventListener("click", () => setAuthTab("register"));
+      el.authForm.addEventListener("submit", handleAuthSubmit);
+
+      el.retryAuthBtn.addEventListener("click", () => {
+        setAuthState("logged_out");
+        setAuthTab("login");
+      });
+
+      el.logoutBtn.addEventListener("click", () => {
+        setAuthState("logged_out");
+      });
+
+      document.querySelectorAll(".chip-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const m = card.dataset.chipMode;
+          const p = card.dataset.chipPrompt || "";
+          if (m) setMode(m);
+          el.promptInput.value = p;
+          el.promptInput.focus();
+        });
+      });
+
+      el.sendBtn.addEventListener("click", sendPrompt);
+
+      el.promptInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          sendPrompt();
+        }
+      });
+
+      el.historyList.addEventListener("click", (e) => {
+        const btn = e.target.closest("[data-history-index]");
+        if (!btn) return;
+        const idx = Number(btn.dataset.historyIndex);
+        const item = state.history[idx];
+        if (!item) return;
+        setMode(item.mode);
+        el.threadList.innerHTML = "";
+        appendUserMessage(item.prompt);
+        appendAssistantMessage({
+          title: item.title,
+          answer: item.answer,
+          mode: item.mode,
+          sources: item.sources
+        });
+      });
+    }
+
+    (function init() {
+      bindEvents();
+      renderHistory();
+      setAuthTab("login");
+
+      let savedToken = "";
+      let savedUser = "";
+      try {
+        savedToken = sessionStorage.getItem(CONFIG.SESSION_STORAGE_KEY) || "";
+        savedUser = sessionStorage.getItem(CONFIG.USER_STORAGE_KEY) || "";
+      } catch (_) {}
+
+      if (savedToken) {
+        setAuthState("authorized", savedToken, savedUser);
+        verifySessionWithBackend(savedToken, savedUser);
+      } else {
+        setAuthState("logged_out");
+      }
+    })();
+  </script>
+</body>
+</html>
