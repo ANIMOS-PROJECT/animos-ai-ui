@@ -351,7 +351,7 @@
     }
 
     .btn-primary {
-      padding: 8px 16px;
+      padding: 9px 18px;
       border-radius: var(--radius-sm);
       background: var(--accent-grad);
       color: #05101c;
@@ -361,7 +361,7 @@
       transition: transform 0.12s ease, filter 0.15s ease;
     }
 
-    .btn-primary:hover {
+    .btn-primary:hover:not(:disabled) {
       filter: brightness(1.06);
       transform: translateY(-1px);
     }
@@ -388,7 +388,7 @@
 
     /* Gate States (logged_out / forbidden) */
     .gate-card {
-      margin-top: 28px;
+      margin-top: 20px;
       padding: 32px 28px;
       border-radius: var(--radius-lg);
       background: var(--bg-surface);
@@ -397,6 +397,10 @@
       display: flex;
       flex-direction: column;
       gap: 16px;
+      max-width: 520px;
+      width: 100%;
+      margin-left: auto;
+      margin-right: auto;
     }
 
     .gate-kicker {
@@ -417,23 +421,96 @@
 
     .gate-title {
       margin: 0;
-      font-size: 24px;
-      line-height: 1.3;
+      font-size: 22px;
+      line-height: 1.35;
     }
 
     .gate-desc {
       margin: 0;
       color: var(--text-secondary);
-      font-size: 14px;
+      font-size: 13.5px;
+    }
+
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      padding: 4px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .auth-tab {
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .auth-tab.active {
+      background: var(--bg-surface-2);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(34, 211, 238, 0.25);
+    }
+
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .field-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      font-size: 13.5px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .field-input:focus {
+      border-color: var(--accent-cyan);
+    }
+
+    .field-hint {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .auth-error {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      color: #fca5a5;
+      font-size: 12.5px;
     }
 
     .gate-note {
-      padding: 12px 14px;
+      padding: 11px 13px;
       border-radius: var(--radius-sm);
       background: rgba(251, 191, 36, 0.08);
       border: 1px solid rgba(251, 191, 36, 0.25);
       color: #fde68a;
-      font-size: 12.5px;
+      font-size: 12px;
     }
 
     /* Hero & Prompt Chips */
@@ -786,7 +863,7 @@
             ☰
           </button>
           <span class="topbar-title">ANIMOS AI</span>
-          <span id="roleChip" class="role-chip hidden">Role Verified</span>
+          <span id="roleChip" class="role-chip hidden">Member Verified</span>
         </div>
         <div class="topbar-right">
           <button id="logoutBtn" class="btn-ghost hidden" type="button">ログアウト</button>
@@ -795,34 +872,85 @@
 
       <main class="content-scroll">
         <div class="container">
-          <!-- State: Logged Out -->
+          <!-- State: Logged Out (Login / Register Form) -->
           <section id="loggedOutView" class="gate-card">
-            <span class="gate-kicker">Discord OAuth2 + Role Guard</span>
-            <h1 class="gate-title">ANIMOS PROJECT メンバー専用AIワークスペースへログイン</h1>
-            <p class="gate-desc">
-              内部FAQの確認、連絡・調整メールの下書き、MTG資料構成の整理を行うための社内向けアシスタントです。
-              対象Discordサーバーの許可ロールを持つメンバーのみ利用できます。
+            <span class="gate-kicker">Membership Workspace</span>
+            <h1 id="authCardTitle" class="gate-title">ANIMOS PROJECT AIワークスペースへログイン</h1>
+            <p id="authCardDesc" class="gate-desc">
+              登録済みのユーザー名とパスワードでログインしてください。アカウントをお持ちでない場合は「新規登録」から作成できます。
             </p>
+
+            <div class="auth-tabs" role="tablist" aria-label="認証モード">
+              <button id="tabLogin" class="auth-tab active" data-auth-tab="login" role="tab" type="button">
+                ログイン
+              </button>
+              <button id="tabRegister" class="auth-tab" data-auth-tab="register" role="tab" type="button">
+                新規登録
+              </button>
+            </div>
+
+            <form id="authForm" class="auth-form" novalidate>
+              <div class="field-group">
+                <label class="field-label" for="authUsername">ユーザー名</label>
+                <input
+                  id="authUsername"
+                  class="field-input"
+                  type="text"
+                  autocomplete="username"
+                  placeholder="例: animos_member"
+                  maxlength="32"
+                  required
+                />
+                <span class="field-hint">3〜32文字の半角英数字・ドット・アンダースコア・ハイフン（大文字小文字は区別しません）</span>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="authPassword">パスワード</label>
+                <input
+                  id="authPassword"
+                  class="field-input"
+                  type="password"
+                  autocomplete="current-password"
+                  placeholder="8文字以上で入力"
+                  maxlength="128"
+                  required
+                />
+                <span id="passwordHint" class="field-hint">ログイン時は登録したパスワードを入力してください。</span>
+              </div>
+
+              <div id="confirmPasswordGroup" class="field-group hidden">
+                <label class="field-label" for="authPasswordConfirm">パスワード（確認用）</label>
+                <input
+                  id="authPasswordConfirm"
+                  class="field-input"
+                  type="password"
+                  autocomplete="new-password"
+                  placeholder="確認のためもう一度入力"
+                  maxlength="128"
+                />
+              </div>
+
+              <div id="authErrorBox" class="auth-error hidden" role="alert"></div>
+
+              <button id="authSubmitBtn" class="btn-primary" type="submit">ログイン</button>
+            </form>
+
             <div class="gate-note">
               個人情報・機密情報・認証キーは入力せず、<code>{{宛先名}}</code> などのプレースホルダーをご使用ください。
-            </div>
-            <div>
-              <button id="loginBtn" class="btn-primary" type="button">Discordでログイン</button>
             </div>
           </section>
 
           <!-- State: Forbidden -->
           <section id="forbiddenView" class="gate-card hidden">
             <span class="gate-kicker" style="color:var(--danger);border-color:rgba(248,113,113,0.35);background:rgba(248,113,113,0.1);">
-              Access Denied
+              Access Restricted
             </span>
-            <h1 class="gate-title">このワークスペースへのアクセス権限がありません</h1>
+            <h1 class="gate-title">このアカウントは現在利用できません</h1>
             <p class="gate-desc">
-              Discordアカウントの認証は完了しましたが、ANIMOS PROJECT ワークスペースの利用に必要なロールが確認できませんでした。
-              ロール付与や参加状況については、Discordの案内チャンネルまたは運営窓口へお問い合わせください。
+              アカウントの状態が停止中または承認待ちのため、ワークスペースを利用できません。運営窓口へお問い合わせください。
             </p>
             <div>
-              <button id="retryAuthBtn" class="btn-ghost" type="button">別のアカウントで確認する</button>
+              <button id="retryAuthBtn" class="btn-ghost" type="button">ログイン画面に戻る</button>
             </div>
           </section>
 
@@ -894,13 +1022,14 @@
   <script>
     const CONFIG = {
       API_ENDPOINT: "https://script.google.com/macros/s/AKfycbxFlqm0MRpuU4GR81HBxl6qqBux9U3cJ1tJSEAbUTNDxmsto2M3FWnEnaL2xb73Hl9K/exec",
-      CALLBACK_ORIGIN: "https://animos-project.github.io",
       SESSION_STORAGE_KEY: "animos_session_token_v1",
+      USER_STORAGE_KEY: "animos_username_v1",
       MAX_PROMPT_LENGTH: 2000
     };
 
     const state = {
       authStatus: "logged_out", // "logged_out" | "authorized" | "forbidden"
+      authTab: "login", // "login" | "register"
       sessionToken: "",
       userName: "",
       mode: "faq", // "faq" | "mail" | "mtg"
@@ -920,7 +1049,18 @@
       forbiddenView: document.getElementById("forbiddenView"),
       authorizedView: document.getElementById("authorizedView"),
       userGreetingName: document.getElementById("userGreetingName"),
-      loginBtn: document.getElementById("loginBtn"),
+      authCardTitle: document.getElementById("authCardTitle"),
+      authCardDesc: document.getElementById("authCardDesc"),
+      tabLogin: document.getElementById("tabLogin"),
+      tabRegister: document.getElementById("tabRegister"),
+      authForm: document.getElementById("authForm"),
+      authUsername: document.getElementById("authUsername"),
+      authPassword: document.getElementById("authPassword"),
+      passwordHint: document.getElementById("passwordHint"),
+      confirmPasswordGroup: document.getElementById("confirmPasswordGroup"),
+      authPasswordConfirm: document.getElementById("authPasswordConfirm"),
+      authErrorBox: document.getElementById("authErrorBox"),
+      authSubmitBtn: document.getElementById("authSubmitBtn"),
       retryAuthBtn: document.getElementById("retryAuthBtn"),
       threadList: document.getElementById("threadList"),
       scopeSelect: document.getElementById("scopeSelect"),
@@ -944,393 +1084,8 @@
       return `${hh}:${mm}`;
     }
 
-    function setGreetingName(name) {
-      const clean = String(name || "").trim().slice(0, 40);
-      state.userName = clean;
-      if (el.userGreetingName) {
-        el.userGreetingName.textContent = clean || "メンバー";
-      }
-    }
-
-    function extractUserName(payload) {
-      if (!payload || typeof payload !== "object") return "";
-      if (payload.userName) return String(payload.userName);
-      if (payload.user && typeof payload.user === "object") {
-        return String(payload.user.globalName || payload.user.global_name || payload.user.username || "");
-      }
-      return "";
-    }
-
-    function setAuthState(nextStatus, token = "", userName = "") {
-      state.authStatus = nextStatus;
-      if (token) {
-        state.sessionToken = token;
-        try {
-          sessionStorage.setItem(CONFIG.SESSION_STORAGE_KEY, token);
-        } catch (_) {}
-      } else if (nextStatus === "logged_out") {
-        state.sessionToken = "";
-        setGreetingName("");
-        try {
-          sessionStorage.removeItem(CONFIG.SESSION_STORAGE_KEY);
-        } catch (_) {}
-      }
-
-      if (nextStatus === "authorized") {
-        setGreetingName(userName || state.userName);
-      } else if (!userName) {
-        setGreetingName("");
-      }
-
-      el.loggedOutView.classList.toggle("hidden", nextStatus !== "logged_out");
-      el.forbiddenView.classList.toggle("hidden", nextStatus !== "forbidden");
-      el.authorizedView.classList.toggle("hidden", nextStatus !== "authorized");
-
-      el.roleChip.classList.toggle("hidden", nextStatus !== "authorized");
-      el.logoutBtn.classList.toggle("hidden", nextStatus === "logged_out");
-
-      if (nextStatus === "authorized") {
-        el.railAuthBadge.textContent = "Authorized";
-        el.railAuthBadge.className = "badge-ok";
-      } else if (nextStatus === "forbidden") {
-        el.railAuthBadge.textContent = "権限なし";
-        el.railAuthBadge.className = "badge-err";
-      } else {
-        el.railAuthBadge.textContent = "未ログイン";
-        el.railAuthBadge.className = "badge-warn";
-      }
-    }
-
-    function setMode(mode) {
-      if (!["faq", "mail", "mtg"].includes(mode)) return;
-      state.mode = mode;
-
-      document.querySelectorAll(".mode-tab").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.mode === mode);
-      });
-      document.querySelectorAll(".rail .nav-item[data-mode]").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.mode === mode);
-      });
-    }
-
-    function renderHistory() {
-      if (!state.history.length) {
-        el.historyList.innerHTML = `<div style="font-size:12px;color:var(--text-muted);padding:6px;">まだ履歴はありません</div>`;
+    function showAuthError(msg) {
+      if (!msg) {
+        el.authErrorBox.textContent = "";
+        el.authErrorBox.classList.add("hidden");
         return;
-      }
-      el.historyList.innerHTML = state.history
-        .map((item, idx) => {
-          const modeLabel = item.mode.toUpperCase();
-          return `
-            <button class="history-item" type="button" data-history-index="${idx}">
-              <span class="history-title">${escapeHtml(item.title)}</span>
-              <span class="history-meta"><span>${escapeHtml(modeLabel)}</span><span>${escapeHtml(item.time)}</span></span>
-            </button>
-          `;
-        })
-        .join("");
-    }
-
-    function appendUserMessage(text) {
-      const div = document.createElement("div");
-      div.className = "msg-user";
-      div.textContent = text;
-      el.threadList.appendChild(div);
-      return div;
-    }
-
-    function appendAssistantMessage(payload) {
-      const card = document.createElement("div");
-      card.className = "msg-assistant";
-
-      const head = document.createElement("div");
-      head.className = "msg-head";
-
-      const label = document.createElement("span");
-      label.textContent = payload.title || `ANIMOS AI · ${(payload.mode || state.mode).toUpperCase()}`;
-
-      const copyBtn = document.createElement("button");
-      copyBtn.type = "button";
-      copyBtn.className = "copy-btn";
-      copyBtn.textContent = "コピー";
-      copyBtn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(payload.answer || "");
-          copyBtn.textContent = "コピー済";
-          setTimeout(() => { copyBtn.textContent = "コピー"; }, 1400);
-        } catch (_) {
-          copyBtn.textContent = "失敗";
-        }
-      });
-
-      head.appendChild(label);
-      head.appendChild(copyBtn);
-
-      const body = document.createElement("div");
-      body.className = "msg-body";
-      body.textContent = payload.answer || "";
-
-      card.appendChild(head);
-      card.appendChild(body);
-
-      if (Array.isArray(payload.sources) && payload.sources.length > 0) {
-        const sourcesWrap = document.createElement("div");
-        sourcesWrap.className = "msg-sources";
-        payload.sources.forEach((src) => {
-          const tag = document.createElement("span");
-          tag.className = "source-tag";
-          tag.textContent = src;
-          sourcesWrap.appendChild(tag);
-        });
-        card.appendChild(sourcesWrap);
-      }
-
-      el.threadList.appendChild(card);
-      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-
-    async function verifySessionWithBackend(token, fallbackUserName = "") {
-      if (!token) {
-        setAuthState("logged_out");
-        return;
-      }
-      try {
-        const res = await fetch(CONFIG.API_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            action: "auth_verify",
-            sessionToken: token
-          })
-        });
-        const data = await res.json();
-        if (data && data.ok && data.authorized) {
-          setAuthState("authorized", token, extractUserName(data) || fallbackUserName);
-        } else if (data && (data.forbidden || data.authStatus === "forbidden")) {
-          setAuthState("forbidden", token);
-        } else {
-          setAuthState("logged_out");
-        }
-      } catch (_) {
-        setAuthState("logged_out");
-      }
-    }
-
-    async function openDiscordLogin() {
-      if (state.busy) return;
-      state.busy = true;
-      el.loginBtn.disabled = true;
-      if (el.retryAuthBtn) el.retryAuthBtn.disabled = true;
-
-      let popup = null;
-      try {
-        popup = window.open("", "animos_discord_auth", "width=520,height=700,noopener=no");
-        const startUrl = `${CONFIG.API_ENDPOINT}?action=auth_start`;
-        const res = await fetch(startUrl, { method: "GET" });
-        const data = await res.json();
-
-        if (!data || !data.ok || !data.authUrl) {
-          if (popup && !popup.closed) popup.close();
-          alert("認証URLの取得に失敗しました。設定を確認してください。");
-          return;
-        }
-
-        if (popup && !popup.closed) {
-          popup.location.href = data.authUrl;
-        } else {
-          window.location.href = data.authUrl;
-        }
-      } catch (_) {
-        if (popup && !popup.closed) popup.close();
-        alert("認証開始中に通信エラーが発生しました。");
-      } finally {
-        state.busy = false;
-        el.loginBtn.disabled = false;
-        if (el.retryAuthBtn) el.retryAuthBtn.disabled = false;
-      }
-    }
-
-    function applyAuthResultPayload(payload) {
-      if (!payload || typeof payload !== "object") return;
-      const status = payload.authStatus || "logged_out";
-      const token = payload.sessionToken || "";
-      const userName = extractUserName(payload);
-
-      if (status === "authorized" && token) {
-        verifySessionWithBackend(token, userName);
-      } else if (status === "forbidden") {
-        setAuthState("forbidden", token);
-      } else {
-        setAuthState("logged_out");
-      }
-    }
-
-    async function handleSend() {
-      if (state.busy || state.authStatus !== "authorized") return;
-
-      const raw = el.promptInput.value.trim();
-      if (!raw) return;
-      if (raw.length > CONFIG.MAX_PROMPT_LENGTH) {
-        appendAssistantMessage({
-          mode: state.mode,
-          answer: `入力文字数が上限（${CONFIG.MAX_PROMPT_LENGTH}文字）を超えています。要点を絞って送信してください。`
-        });
-        return;
-      }
-
-      state.busy = true;
-      el.sendBtn.disabled = true;
-      el.promptInput.value = "";
-      appendUserMessage(raw);
-
-      try {
-        const res = await fetch(CONFIG.API_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain;charset=utf-8" },
-          body: JSON.stringify({
-            sessionToken: state.sessionToken,
-            mode: state.mode,
-            scope: el.scopeSelect.value,
-            prompt: raw
-          })
-        });
-
-        const data = await res.json();
-
-        if (res.status === 401 || data.authStatus === "logged_out") {
-          setAuthState("logged_out");
-          return;
-        }
-        if (res.status === 403 || data.authStatus === "forbidden") {
-          setAuthState("forbidden", state.sessionToken);
-          return;
-        }
-        if (!res.ok || !data.ok) {
-          appendAssistantMessage({
-            mode: state.mode,
-            answer: data.error || data.message || "応答の生成に失敗しました。"
-          });
-          return;
-        }
-
-        const answerText = data.answer || data.result || "";
-        appendAssistantMessage({
-          mode: state.mode,
-          title: data.title || "",
-          answer: answerText,
-          sources: data.sources || []
-        });
-
-        state.history.unshift({
-          title: raw.slice(0, 32),
-          mode: state.mode,
-          time: formatNowTime()
-        });
-        state.history = state.history.slice(0, 20);
-        renderHistory();
-      } catch (_) {
-        appendAssistantMessage({
-          mode: state.mode,
-          answer: "サーバーとの通信に失敗しました。時間をおいて再度お試しください。"
-        });
-      } finally {
-        state.busy = false;
-        el.sendBtn.disabled = false;
-        el.promptInput.focus();
-      }
-    }
-
-    function bindEvents() {
-      el.toggleRailBtn.addEventListener("click", () => {
-        el.rail.classList.toggle("collapsed");
-      });
-
-      el.newChatBtn.addEventListener("click", () => {
-        el.threadList.innerHTML = "";
-        el.promptInput.focus();
-      });
-
-      el.loginBtn.addEventListener("click", openDiscordLogin);
-      el.retryAuthBtn.addEventListener("click", openDiscordLogin);
-
-      el.logoutBtn.addEventListener("click", () => {
-        setAuthState("logged_out");
-      });
-
-      document.querySelectorAll(".mode-tab, .rail .nav-item[data-mode]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          setMode(btn.dataset.mode);
-        });
-      });
-
-      document.querySelectorAll(".chip-card").forEach((card) => {
-        card.addEventListener("click", () => {
-          if (card.dataset.chipMode) {
-            setMode(card.dataset.chipMode);
-          }
-          if (card.dataset.chipPrompt) {
-            el.promptInput.value = card.dataset.chipPrompt;
-            el.promptInput.focus();
-          }
-        });
-      });
-
-      el.sendBtn.addEventListener("click", handleSend);
-
-      el.promptInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
-          e.preventDefault();
-          handleSend();
-        }
-      });
-
-      window.addEventListener("message", (event) => {
-        if (event.origin !== CONFIG.CALLBACK_ORIGIN) return;
-        const msg = event.data;
-        if (!msg || msg.type !== "ANIMOS_AUTH_RESULT") return;
-        applyAuthResultPayload(msg.payload);
-      });
-    }
-
-    function initFromUrlOrStorage() {
-      renderHistory();
-      bindEvents();
-
-      const params = new URLSearchParams(window.location.search);
-      const urlToken = params.get("session_token");
-      const urlStatus = params.get("auth_status");
-
-      if (urlToken || urlStatus) {
-        try {
-          const cleanUrl = new URL(window.location.href);
-          cleanUrl.searchParams.delete("session_token");
-          cleanUrl.searchParams.delete("auth_status");
-          window.history.replaceState({}, "", cleanUrl.toString());
-        } catch (_) {}
-      }
-
-      if (urlToken) {
-        verifySessionWithBackend(urlToken);
-        return;
-      }
-      if (urlStatus === "forbidden") {
-        setAuthState("forbidden");
-        return;
-      }
-
-      let savedToken = "";
-      try {
-        savedToken = sessionStorage.getItem(CONFIG.SESSION_STORAGE_KEY) || "";
-      } catch (_) {}
-
-      if (savedToken) {
-        verifySessionWithBackend(savedToken);
-      } else {
-        setAuthState("logged_out");
-      }
-    }
-
-    initFromUrlOrStorage();
-  </script>
-</body>
-</html>
