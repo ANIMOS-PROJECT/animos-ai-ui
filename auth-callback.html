@@ -3,83 +3,221 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>認証処理中 — ANIMOS PROJECT</title>
+  <title>ANIMOS LINE ログイン処理中...</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: #070c16;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      padding: 24px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .title {
+      font-size: 16px;
+      font-weight: 700;
+      margin: 0 0 10px;
+    }
+    .msg {
+      font-size: 14px;
+      line-height: 1.6;
+      color: #cbd5e1;
+      margin: 0 0 18px;
+      white-space: pre-wrap;
+    }
+    .error {
+      color: #fca5a5;
+    }
+    .success {
+      color: #86efac;
+    }
+    .btn {
+      display: inline-block;
+      padding: 10px 16px;
+      border-radius: 10px;
+      background: #38bdf8;
+      color: #06101e;
+      font-weight: 700;
+      font-size: 13px;
+      text-decoration: none;
+      border: 0;
+      cursor: pointer;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+  </style>
 </head>
 <body>
-  <h2>Discord 認証コールバック</h2>
-  <p id="statusText">認証情報を確認しています...</p>
-  <pre id="debugJson" style="background:#111;color:#eee;padding:12px;border-radius:8px;white-space:pre-wrap;"></pre>
+  <div class="card">
+    <h1 class="title">ANIMOS LINE 認証</h1>
+    <p id="statusMsg" class="msg">LINE認証の結果を確認しています...</p>
+    <div id="actions" class="actions" style="display:none;">
+      <button id="continueBtn" type="button" class="btn">ワークスペースへ進む</button>
+    </div>
+  </div>
 
   <script>
-    const API_ENDPOINT = "https://script.google.com/macros/s/AKfycbxFlqm0MRpuU4GR81HBxl6qqBux9U3cJ1tJSEAbUTNDxmsto2M3FWnEnaL2xb73Hl9K/exec";
-    const INDEX_URL = "https://animos-project.github.io/animos-ai-ui/index.html";
-    const EXPECTED_ORIGIN = new URL(INDEX_URL).origin;
+    (function () {
+      // 必要に応じてフロントエンド（index.html）の配信URLまたはGASエンドポイントURLを設定してください
+      const DEFAULT_APP_URL = "https://animos-project.github.io/";
+      const DEFAULT_GAS_EXEC_URL = "";
 
-    function renderDebug(obj) {
-      const pre = document.getElementById("debugJson");
-      if (pre) {
-        pre.textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
-      }
-    }
-
-    function finishAuth(result) {
-      const payload = {
-        authStatus: result.authStatus || "logged_out",
-        sessionToken: result.sessionToken || "",
-        message: result.message || ""
-      };
-
-      if (window.opener) {
-        try {
-          window.opener.postMessage(
-            { type: "ANIMOS_AUTH_RESULT", payload: payload },
-            EXPECTED_ORIGIN
-          );
-        } catch (_err) {}
-        // 動作確認中は閉じずに表示を残す（本番反映時に必要に応じて有効化）
-        // try { window.close(); } catch (_err) {}
-        return;
-      }
-
-      const target = new URL(INDEX_URL);
-      if (payload.authStatus === "authorized" && payload.sessionToken) {
-        target.searchParams.set("session_token", payload.sessionToken);
-      } else {
-        target.searchParams.set("auth_status", payload.authStatus);
-      }
-      window.location.replace(target.toString());
-    }
-
-    (async function run() {
       const params = new URLSearchParams(window.location.search);
-      const code = params.get("code") || "";
-      const state = params.get("state") || "";
-      const discordError = params.get("error") || "";
+      const hashParams = new URLSearchParams((window.location.hash || "").replace(/^#/, ""));
 
-      if (discordError) {
-        document.getElementById("statusText").textContent = "認証がキャンセルまたは拒否されました。";
-        renderDebug({ discordError, code, state });
-        finishAuth({ authStatus: "logged_out", message: discordError });
+      const statusEl = document.getElementById("statusMsg");
+      const actionsEl = document.getElementById("actions");
+      const continueBtn = document.getElementById("continueBtn");
+
+      function getTargetAppUrl() {
+        const fromParam = (params.get("returnTo") || params.get("redirect") || "").trim();
+        if (fromParam && /^https?:\/\//i.test(fromParam)) {
+          return fromParam;
+        }
+        try {
+          const saved = localStorage.getItem("animos_app_return_url") || "";
+          if (saved && /^https?:\/\//i.test(saved)) {
+            return saved;
+          }
+        } catch (_e) {}
+        return DEFAULT_APP_URL;
+      }
+
+      function showError(message) {
+        statusEl.textContent = message || "LINEログインに失敗しました。";
+        statusEl.classList.add("error");
+        actionsEl.style.display = "flex";
+        continueBtn.textContent = "ログイン画面に戻る";
+        continueBtn.onclick = function () {
+          window.location.replace(getTargetAppUrl());
+        };
+      }
+
+      function completeLogin(payload) {
+        if (!payload || payload.ok === false) {
+          showError((payload && payload.message) || "LINEログインに失敗しました。");
+          return;
+        }
+
+        const sessionToken = String(payload.sessionToken || "").trim();
+        if (!sessionToken) {
+          showError("セッション情報を取得できませんでした。");
+          return;
+        }
+
+        try {
+          localStorage.setItem("animos_session_token", sessionToken);
+          if (payload.username) {
+            localStorage.setItem("animos_username", String(payload.username));
+          }
+          if (payload.displayName) {
+            localStorage.setItem("animos_display_name", String(payload.displayName));
+          }
+          localStorage.setItem("animos_line_auth_result", JSON.stringify({
+            ok: true,
+            authStatus: payload.authStatus || "authorized",
+            sessionToken: sessionToken,
+            username: payload.username || "",
+            displayName: payload.displayName || "",
+            timestamp: Date.now()
+          }));
+        } catch (_e) {}
+
+        statusEl.textContent = payload.message || "LINEログインが完了しました。移動しています...";
+        statusEl.classList.remove("error");
+        statusEl.classList.add("success");
+        actionsEl.style.display = "flex";
+        continueBtn.textContent = "今すぐワークスペースへ進む";
+
+        const targetUrl = getTargetAppUrl();
+        const go = function () {
+          window.location.replace(targetUrl);
+        };
+        continueBtn.onclick = go;
+        setTimeout(go, 400);
+      }
+
+      // 1) クエリまたはハッシュに認証結果が直接渡されている場合
+      const directOk = params.get("ok") || hashParams.get("ok");
+      const directSession = params.get("sessionToken") || hashParams.get("sessionToken");
+      const directError = params.get("error") || params.get("message") || hashParams.get("error") || hashParams.get("message");
+
+      if (directSession || directOk === "1" || directOk === "true") {
+        completeLogin({
+          ok: true,
+          authStatus: "authorized",
+          sessionToken: directSession,
+          username: params.get("username") || hashParams.get("username") || "",
+          displayName: params.get("displayName") || hashParams.get("displayName") || "",
+          message: params.get("message") || hashParams.get("message") || "LINEログインが完了しました。"
+        });
         return;
       }
 
-      try {
-        const url = new URL(API_ENDPOINT);
-        url.searchParams.set("action", "auth_callback");
-        if (code) url.searchParams.set("code", code);
-        if (state) url.searchParams.set("state", state);
-
-        const res = await fetch(url.toString(), { method: "GET" });
-        const data = await res.json();
-
-        document.getElementById("statusText").textContent = data.message || "完了しました。";
-        renderDebug({ httpStatus: res.status, response: data });
-        finishAuth(data);
-      } catch (err) {
-        document.getElementById("statusText").textContent = "認証処理中にエラーが発生しました。";
-        renderDebug({ error: String(err) });
-        finishAuth({ authStatus: "logged_out", message: "Callback fetch error" });
+      if (directError && !params.get("code")) {
+        showError(decodeURIComponent(directError));
+        return;
       }
+
+      // 2) LINEからの認可コード（code + state）をGAS /exec へ渡してトークン交換・ログイン完了を行う場合
+      const code = (params.get("code") || "").trim();
+      const state = (params.get("state") || "").trim();
+      const lineError = (params.get("error") || "").trim();
+      const lineErrorDesc = (params.get("error_description") || "").trim();
+
+      if (lineError) {
+        showError(lineErrorDesc || "LINE認証がキャンセルされたかエラーが発生しました。");
+        return;
+      }
+
+      let gasExecUrl = (params.get("execUrl") || DEFAULT_GAS_EXEC_URL || "").trim();
+      if (!gasExecUrl) {
+        try {
+          gasExecUrl = (localStorage.getItem("animos_gas_exec_url") || "").trim();
+        } catch (_e) {}
+      }
+
+      if (code && state && gasExecUrl) {
+        const sep = gasExecUrl.indexOf("?") >= 0 ? "&" : "?";
+        const callbackEndpoint =
+          gasExecUrl +
+          sep +
+          "action=line_callback" +
+          "&code=" + encodeURIComponent(code) +
+          "&state=" + encodeURIComponent(state) +
+          "&format=json";
+
+        fetch(callbackEndpoint, { method: "GET", mode: "cors" })
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            completeLogin(data);
+          })
+          .catch(function () {
+            showError("LINE認証の完了処理中に通信エラーが発生しました。");
+          });
+        return;
+      }
+
+      showError(
+        "コールバックパラメータが不足しています。
+" +
+        "LINE_CALLBACK_URL（auth-callback.html）の指定、またはGAS側のリダイレクト設定を確認してください。"
+      );
     })();
   </script>
 </body>
