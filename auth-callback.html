@@ -37,12 +37,8 @@
       margin: 0 0 18px;
       white-space: pre-wrap;
     }
-    .error {
-      color: #fca5a5;
-    }
-    .success {
-      color: #86efac;
-    }
+    .error { color: #fca5a5; }
+    .success { color: #86efac; }
     .btn {
       display: inline-block;
       padding: 10px 16px;
@@ -73,24 +69,30 @@
 
   <script>
     (function () {
-      // 必要に応じてフロントエンド（index.html）の配信URLまたはGASエンドポイントURLを設定してください
+      // 必要に応じてフロントエンド（index.html）の配信URLを設定してください
       const DEFAULT_APP_URL = "https://animos-project.github.io/";
-      const DEFAULT_GAS_EXEC_URL = "";
 
-      const params = new URLSearchParams(window.location.search);
+      const queryParams = new URLSearchParams(window.location.search);
       const hashParams = new URLSearchParams((window.location.hash || "").replace(/^#/, ""));
+
+      function getParam(key) {
+        const hVal = hashParams.get(key);
+        if (hVal !== null && hVal !== "") return hVal;
+        const qVal = queryParams.get(key);
+        return qVal !== null ? qVal : "";
+      }
 
       const statusEl = document.getElementById("statusMsg");
       const actionsEl = document.getElementById("actions");
       const continueBtn = document.getElementById("continueBtn");
 
       function getTargetAppUrl() {
-        const fromParam = (params.get("returnTo") || params.get("redirect") || "").trim();
+        const fromParam = (getParam("returnTo") || getParam("redirect") || "").trim();
         if (fromParam && /^https?:\/\//i.test(fromParam)) {
           return fromParam;
         }
         try {
-          const saved = localStorage.getItem("animos_app_return_url") || "";
+          const saved = (localStorage.getItem("animos_app_return_url") || "").trim();
           if (saved && /^https?:\/\//i.test(saved)) {
             return saved;
           }
@@ -108,13 +110,15 @@
         };
       }
 
-      function completeLogin(payload) {
-        if (!payload || payload.ok === false) {
-          showError((payload && payload.message) || "LINEログインに失敗しました。");
-          return;
-        }
+      const okFlag = getParam("ok").trim();
+      const sessionToken = getParam("sessionToken").trim();
+      const username = getParam("username").trim();
+      const displayName = getParam("displayName").trim();
+      const authStatus = getParam("authStatus").trim() || "authorized";
+      const message = getParam("message").trim();
+      const errorParam = (getParam("error_description") || getParam("error") || "").trim();
 
-        const sessionToken = String(payload.sessionToken || "").trim();
+      if (okFlag === "1" || okFlag.toLowerCase() === "true" || sessionToken) {
         if (!sessionToken) {
           showError("セッション情報を取得できませんでした。");
           return;
@@ -122,23 +126,30 @@
 
         try {
           localStorage.setItem("animos_session_token", sessionToken);
-          if (payload.username) {
-            localStorage.setItem("animos_username", String(payload.username));
+          if (username) {
+            localStorage.setItem("animos_username", username);
           }
-          if (payload.displayName) {
-            localStorage.setItem("animos_display_name", String(payload.displayName));
+          if (displayName) {
+            localStorage.setItem("animos_display_name", displayName);
           }
           localStorage.setItem("animos_line_auth_result", JSON.stringify({
             ok: true,
-            authStatus: payload.authStatus || "authorized",
+            authStatus: authStatus,
             sessionToken: sessionToken,
-            username: payload.username || "",
-            displayName: payload.displayName || "",
+            username: username,
+            displayName: displayName,
             timestamp: Date.now()
           }));
         } catch (_e) {}
 
-        statusEl.textContent = payload.message || "LINEログインが完了しました。移動しています...";
+        // 履歴・ハッシュに残るトークン情報を消してから遷移
+        try {
+          if (window.history && window.history.replaceState) {
+            window.history.replaceState(null, "", window.location.pathname + window.location.search);
+          }
+        } catch (_e) {}
+
+        statusEl.textContent = message || "LINEログインが完了しました。ワークスペースへ移動しています...";
         statusEl.classList.remove("error");
         statusEl.classList.add("success");
         actionsEl.style.display = "flex";
@@ -149,75 +160,11 @@
           window.location.replace(targetUrl);
         };
         continueBtn.onclick = go;
-        setTimeout(go, 400);
-      }
-
-      // 1) クエリまたはハッシュに認証結果が直接渡されている場合
-      const directOk = params.get("ok") || hashParams.get("ok");
-      const directSession = params.get("sessionToken") || hashParams.get("sessionToken");
-      const directError = params.get("error") || params.get("message") || hashParams.get("error") || hashParams.get("message");
-
-      if (directSession || directOk === "1" || directOk === "true") {
-        completeLogin({
-          ok: true,
-          authStatus: "authorized",
-          sessionToken: directSession,
-          username: params.get("username") || hashParams.get("username") || "",
-          displayName: params.get("displayName") || hashParams.get("displayName") || "",
-          message: params.get("message") || hashParams.get("message") || "LINEログインが完了しました。"
-        });
+        setTimeout(go, 350);
         return;
       }
 
-      if (directError && !params.get("code")) {
-        showError(decodeURIComponent(directError));
-        return;
-      }
-
-      // 2) LINEからの認可コード（code + state）をGAS /exec へ渡してトークン交換・ログイン完了を行う場合
-      const code = (params.get("code") || "").trim();
-      const state = (params.get("state") || "").trim();
-      const lineError = (params.get("error") || "").trim();
-      const lineErrorDesc = (params.get("error_description") || "").trim();
-
-      if (lineError) {
-        showError(lineErrorDesc || "LINE認証がキャンセルされたかエラーが発生しました。");
-        return;
-      }
-
-      let gasExecUrl = (params.get("execUrl") || DEFAULT_GAS_EXEC_URL || "").trim();
-      if (!gasExecUrl) {
-        try {
-          gasExecUrl = (localStorage.getItem("animos_gas_exec_url") || "").trim();
-        } catch (_e) {}
-      }
-
-      if (code && state && gasExecUrl) {
-        const sep = gasExecUrl.indexOf("?") >= 0 ? "&" : "?";
-        const callbackEndpoint =
-          gasExecUrl +
-          sep +
-          "action=line_callback" +
-          "&code=" + encodeURIComponent(code) +
-          "&state=" + encodeURIComponent(state) +
-          "&format=json";
-
-        fetch(callbackEndpoint, { method: "GET", mode: "cors" })
-          .then(function (res) { return res.json(); })
-          .then(function (data) {
-            completeLogin(data);
-          })
-          .catch(function () {
-            showError("LINE認証の完了処理中に通信エラーが発生しました。");
-          });
-        return;
-      }
-
-      showError(
-        "コールバックパラメータが不足しています。
-" +
-        "LINE_CALLBACK_URL（auth-callback.html）の指定、またはGAS側のリダイレクト設定を確認してください。"
-      );
+      showError(message || errorParam || "LINEログインを完了できませんでした。");
     })();
   </script>
 </body>
