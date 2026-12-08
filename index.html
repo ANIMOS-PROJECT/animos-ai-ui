@@ -226,8 +226,20 @@
       flex-shrink: 0;
     }
 
+    .history-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      border-radius: var(--radius-sm);
+    }
+
+    .history-row:hover {
+      background: var(--bg-surface);
+    }
+
     .history-item {
-      width: 100%;
+      flex: 1;
+      min-width: 0;
       text-align: left;
       padding: 8px 10px;
       border-radius: var(--radius-sm);
@@ -257,6 +269,20 @@
       color: var(--text-muted);
       display: flex;
       justify-content: space-between;
+    }
+
+    .history-del-btn {
+      padding: 6px 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+      transition: color 0.15s ease, background 0.15s ease;
+    }
+
+    .history-del-btn:hover {
+      color: var(--danger);
+      background: rgba(248, 113, 113, 0.12);
     }
 
     .rail-footer {
@@ -930,7 +956,10 @@
         <div>
           <div class="rail-section-title">
             <span>最近のスレッド</span>
-            <button id="reloadLogsBtn" class="mini-link-btn" type="button">履歴更新</button>
+            <span style="display:flex;gap:8px;">
+              <button id="reloadLogsBtn" class="mini-link-btn" type="button">履歴更新</button>
+              <button id="clearLogsBtn" class="mini-link-btn" style="color:var(--danger);" type="button">全削除</button>
+            </span>
           </div>
           <div id="historyList" class="nav-list"></div>
         </div>
@@ -1230,6 +1259,7 @@
       toggleRailBtn: document.getElementById("toggleRailBtn"),
       newChatBtn: document.getElementById("newChatBtn"),
       reloadLogsBtn: document.getElementById("reloadLogsBtn"),
+      clearLogsBtn: document.getElementById("clearLogsBtn"),
       historyList: document.getElementById("historyList"),
       railAuthBadge: document.getElementById("railAuthBadge"),
       roleChip: document.getElementById("roleChip"),
@@ -1463,6 +1493,7 @@
         });
         if (httpStatus === 200 && Array.isArray(data.logs)) {
           const serverItems = data.logs.map((row) => ({
+            timestamp: String(row.timestamp || ""),
             title: String(row.prompt || "").slice(0, 36) || "過去の質問",
             prompt: String(row.prompt || ""),
             answer: String(row.answer || ""),
@@ -1476,6 +1507,46 @@
           }
         }
       } catch (_) {}
+    }
+
+    async function deleteSingleHistory(index) {
+      const target = state.history[index];
+      if (!target) return;
+
+      state.history.splice(index, 1);
+      saveLocalHistory();
+      renderHistory();
+
+      if (state.sessionToken && state.authStatus === "authorized") {
+        try {
+          await callApiPost({
+            action: "delete_my_log",
+            sessionToken: state.sessionToken,
+            timestamp: target.timestamp || "",
+            prompt: target.prompt || ""
+          });
+        } catch (_) {}
+      }
+    }
+
+    async function clearAllHistory() {
+      if (!state.history.length) return;
+      if (!window.confirm("自分の過去ログをすべて削除しますか？この操作は元に戻せません。")) {
+        return;
+      }
+
+      state.history = [];
+      saveLocalHistory();
+      renderHistory();
+
+      if (state.sessionToken && state.authStatus === "authorized") {
+        try {
+          await callApiPost({
+            action: "clear_my_logs",
+            sessionToken: state.sessionToken
+          });
+        } catch (_) {}
+      }
     }
 
     function setAuthState(nextStatus, token = "", userName = "") {
@@ -1871,7 +1942,10 @@
         return;
       }
 
-      state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS).forEach((item) => {
+      state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS).forEach((item, idx) => {
+        const row = document.createElement("div");
+        row.className = "history-row";
+
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "history-item";
@@ -1895,7 +1969,21 @@
           }
           el.promptInput.focus();
         });
-        el.historyList.appendChild(btn);
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "history-del-btn";
+        delBtn.title = "この履歴を削除";
+        delBtn.setAttribute("aria-label", "この履歴を削除");
+        delBtn.textContent = "✕";
+        delBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          deleteSingleHistory(idx);
+        });
+
+        row.appendChild(btn);
+        row.appendChild(delBtn);
+        el.historyList.appendChild(row);
       });
     }
 
@@ -2053,6 +2141,7 @@
         });
 
         state.history.unshift({
+          timestamp: new Date().toISOString(),
           title: rawPrompt.slice(0, 36),
           prompt: rawPrompt,
           answer: answerText,
@@ -2087,6 +2176,10 @@
 
       el.reloadLogsBtn.addEventListener("click", () => {
         fetchMyLogsFromServer();
+      });
+
+      el.clearLogsBtn.addEventListener("click", () => {
+        clearAllHistory();
       });
 
       el.tabLogin.addEventListener("click", () => setAuthTab("login"));
