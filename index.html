@@ -173,6 +173,19 @@
       letter-spacing: 0.05em;
       padding: 0 6px;
       margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .mini-link-btn {
+      font-size: 10.5px;
+      color: var(--accent-cyan);
+      padding: 0 2px;
+    }
+
+    .mini-link-btn:hover {
+      text-decoration: underline;
     }
 
     .nav-list {
@@ -728,6 +741,54 @@
       padding-top: 8px;
     }
 
+    /* Thinking Indicator */
+    .thinking-card {
+      padding: 14px 18px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-surface);
+      border: 1px solid rgba(34, 211, 238, 0.25);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .pulse-dots {
+      display: inline-flex;
+      gap: 5px;
+      align-items: center;
+    }
+
+    .pulse-dots span {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      animation: animosPulse 1.2s infinite ease-in-out;
+    }
+
+    .pulse-dots span:nth-child(2) {
+      animation-delay: 0.2s;
+      background: #67e8f9;
+    }
+
+    .pulse-dots span:nth-child(3) {
+      animation-delay: 0.4s;
+      background: var(--accent-lime);
+    }
+
+    @keyframes animosPulse {
+      0%, 80%, 100% {
+        transform: scale(0.65);
+        opacity: 0.45;
+      }
+      40% {
+        transform: scale(1.1);
+        opacity: 1;
+      }
+    }
+
     /* Thread / Response Cards */
     .thread-list {
       display: flex;
@@ -867,7 +928,10 @@
         </div>
 
         <div>
-          <div class="rail-section-title">最近のスレッド</div>
+          <div class="rail-section-title">
+            <span>最近のスレッド</span>
+            <button id="reloadLogsBtn" class="mini-link-btn" type="button">履歴更新</button>
+          </div>
           <div id="historyList" class="nav-list"></div>
         </div>
       </div>
@@ -1013,7 +1077,6 @@
               </button>
             </div>
 
-            <!-- LINE Login 2FA Panel -->
             <div id="tfaPanelLine" class="auth-form">
               <p class="field-hint">
                 LINEログイン画面が開きます。初回はLINEアカウントとこのメンバー情報が紐づきます。
@@ -1023,7 +1086,6 @@
               </button>
             </div>
 
-            <!-- Google Link 2FA Panel -->
             <div id="tfaPanelGoogle" class="auth-form hidden">
               <p class="field-hint">
                 連携済みのGoogleアカウントで本人確認を行います。初回はGoogleアカウントと紐づきます。
@@ -1031,7 +1093,6 @@
               <div id="googleSignInBtnWrap" class="google-btn-wrap"></div>
             </div>
 
-            <!-- Email 6-Digit Code 2FA Panel -->
             <div id="tfaPanelEmail" class="auth-form hidden">
               <div class="field-group">
                 <label class="field-label" for="twoFactorCode">確認コード（6桁）</label>
@@ -1145,19 +1206,21 @@
       GOOGLE_CLIENT_ID: "420134005973-pvmq2ea4rtgsg3j2kv0r8bvhrdg3jiaf.apps.googleusercontent.com",
       SESSION_STORAGE_KEY: "animos_session_token_v1",
       USER_STORAGE_KEY: "animos_username_v1",
+      HISTORY_STORAGE_KEY: "animos_history_v1",
+      MAX_HISTORY_ITEMS: 20,
       MAX_PROMPT_LENGTH: 2000
     };
 
     const state = {
-      authStatus: "logged_out", // "logged_out" | "pending_2fa" | "authorized" | "forbidden"
-      authTab: "login", // "login" | "register"
-      tfaMethod: "line", // "line" | "google" | "email"
+      authStatus: "logged_out",
+      authTab: "login",
+      tfaMethod: "line",
       challengeToken: "",
       pendingUserName: "",
       maskedEmail: "",
       sessionToken: "",
       userName: "",
-      mode: "faq", // "faq" | "mail" | "mtg"
+      mode: "faq",
       busy: false,
       history: []
     };
@@ -1166,6 +1229,7 @@
       rail: document.getElementById("rail"),
       toggleRailBtn: document.getElementById("toggleRailBtn"),
       newChatBtn: document.getElementById("newChatBtn"),
+      reloadLogsBtn: document.getElementById("reloadLogsBtn"),
       historyList: document.getElementById("historyList"),
       railAuthBadge: document.getElementById("railAuthBadge"),
       roleChip: document.getElementById("roleChip"),
@@ -1223,6 +1287,35 @@
       const hh = String(d.getHours()).padStart(2, "0");
       const mm = String(d.getMinutes()).padStart(2, "0");
       return `${hh}:${mm}`;
+    }
+
+    function formatIsoToTime(isoStr) {
+      if (!isoStr) return formatNowTime();
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) return formatNowTime();
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+
+    function loadLocalHistory() {
+      try {
+        const raw = localStorage.getItem(CONFIG.HISTORY_STORAGE_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed.slice(0, CONFIG.MAX_HISTORY_ITEMS) : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveLocalHistory() {
+      try {
+        localStorage.setItem(
+          CONFIG.HISTORY_STORAGE_KEY,
+          JSON.stringify(state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS))
+        );
+      } catch (_) {}
     }
 
     function showAuthError(msg) {
@@ -1344,6 +1437,47 @@
       }
     }
 
+    async function callApiPost(bodyObj) {
+      const res = await fetch(CONFIG.API_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(bodyObj)
+      });
+
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (_) {
+        data = {};
+      }
+      return { httpStatus: res.status, data };
+    }
+
+    async function fetchMyLogsFromServer() {
+      if (!state.sessionToken || state.authStatus !== "authorized") return;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "get_my_logs",
+          sessionToken: state.sessionToken,
+          limit: CONFIG.MAX_HISTORY_ITEMS
+        });
+        if (httpStatus === 200 && Array.isArray(data.logs)) {
+          const serverItems = data.logs.map((row) => ({
+            title: String(row.prompt || "").slice(0, 36) || "過去の質問",
+            prompt: String(row.prompt || ""),
+            answer: String(row.answer || ""),
+            mode: ["faq", "mail", "mtg"].includes(row.mode) ? row.mode : "faq",
+            time: formatIsoToTime(row.timestamp)
+          }));
+          if (serverItems.length > 0) {
+            state.history = serverItems.slice(0, CONFIG.MAX_HISTORY_ITEMS);
+            saveLocalHistory();
+            renderHistory();
+          }
+        }
+      } catch (_) {}
+    }
+
     function setAuthState(nextStatus, token = "", userName = "") {
       state.authStatus = nextStatus;
 
@@ -1373,6 +1507,8 @@
         el.logoutBtn.classList.remove("hidden");
         el.railAuthBadge.className = "badge-ok";
         el.railAuthBadge.textContent = "認証済み";
+
+        fetchMyLogsFromServer();
       } else if (nextStatus === "pending_2fa") {
         state.sessionToken = "";
         try {
@@ -1424,22 +1560,6 @@
         el.railAuthBadge.className = "badge-warn";
         el.railAuthBadge.textContent = "未ログイン";
       }
-    }
-
-    async function callApiPost(bodyObj) {
-      const res = await fetch(CONFIG.API_ENDPOINT, {
-        method: "POST",
-        headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify(bodyObj)
-      });
-
-      let data = {};
-      try {
-        data = await res.json();
-      } catch (_) {
-        data = {};
-      }
-      return { httpStatus: res.status, data };
     }
 
     async function verifySessionOnLoad() {
@@ -1566,7 +1686,6 @@
       }
     }
 
-    // 2FA ①: LINEログイン
     async function startLineTwoFactor() {
       if (!state.challengeToken || state.busy) return;
       showTwoFactorError("");
@@ -1618,7 +1737,6 @@
       }
     });
 
-    // 2FA ②: Googleアカウントリンク
     async function handleGoogleCredentialResponse(response) {
       if (!response || !response.credential || !state.challengeToken) return;
       showTwoFactorError("");
@@ -1654,7 +1772,6 @@
       }
     }
 
-    // 2FA ③: メール6桁コード送信・検証
     async function handleSendEmailCode() {
       if (!state.challengeToken || state.busy) return;
       showTwoFactorError("");
@@ -1754,20 +1871,28 @@
         return;
       }
 
-      state.history.slice(0, 12).forEach((item) => {
+      state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS).forEach((item) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "history-item";
         btn.innerHTML = `
           <span class="history-title">${escapeHtml(item.title)}</span>
           <span class="history-meta">
-            <span>${escapeHtml(item.mode.toUpperCase())}</span>
-            <span>${escapeHtml(item.time)}</span>
+            <span>${escapeHtml(String(item.mode || "faq").toUpperCase())}</span>
+            <span>${escapeHtml(item.time || "")}</span>
           </span>
         `;
         btn.addEventListener("click", () => {
           setMode(item.mode);
-          el.promptInput.value = item.prompt;
+          el.promptInput.value = item.prompt || "";
+          if (item.prompt && item.answer) {
+            el.threadList.innerHTML = "";
+            appendUserMessage(item.prompt);
+            appendAssistantMessage({
+              title: `過去ログ (${String(item.mode || "faq").toUpperCase()})`,
+              answer: item.answer
+            });
+          }
           el.promptInput.focus();
         });
         el.historyList.appendChild(btn);
@@ -1779,6 +1904,33 @@
       div.className = "msg-user";
       div.textContent = text;
       el.threadList.appendChild(div);
+    }
+
+    function createThinkingCard() {
+      const card = document.createElement("div");
+      card.className = "thinking-card";
+      card.innerHTML = `
+        <div class="pulse-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+        <span class="thinking-label">考え中....（根拠資料を確認しています）</span>
+      `;
+      el.threadList.appendChild(card);
+      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+
+      const labelEl = card.querySelector(".thinking-label");
+      const timer = setTimeout(() => {
+        if (labelEl) {
+          labelEl.textContent = "考え中....（回答を作成しています）";
+        }
+      }, 1500);
+
+      return {
+        remove() {
+          clearTimeout(timer);
+          if (card.parentNode) {
+            card.parentNode.removeChild(card);
+          }
+        }
+      };
     }
 
     function appendAssistantMessage({ title, answer, sources = [] }) {
@@ -1847,6 +1999,7 @@
       }
 
       appendUserMessage(rawPrompt);
+      const thinking = createThinkingCard();
       state.busy = true;
       el.sendBtn.disabled = true;
 
@@ -1857,6 +2010,8 @@
           scope: el.scopeSelect.value,
           prompt: rawPrompt
         });
+
+        thinking.remove();
 
         if (httpStatus === 401 || data.authStatus === "logged_out") {
           setAuthState("logged_out");
@@ -1878,9 +2033,11 @@
         }
 
         if (httpStatus < 200 || httpStatus >= 300 || data.error) {
+          const baseErr = data.error || "回答の生成に失敗しました。時間をおいて再度お試しください。";
+          const detailText = data.detail ? `\n詳細: ${data.detail}` : "";
           appendAssistantMessage({
             title: "エラー",
-            answer: data.error || "回答の生成に失敗しました。時間をおいて再度お試しください。"
+            answer: `${baseErr}${detailText}`
           });
           return;
         }
@@ -1898,11 +2055,15 @@
         state.history.unshift({
           title: rawPrompt.slice(0, 36),
           prompt: rawPrompt,
+          answer: answerText,
           mode: state.mode,
           time: formatNowTime()
         });
+        state.history = state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS);
+        saveLocalHistory();
         renderHistory();
       } catch (_) {
+        thinking.remove();
         appendAssistantMessage({
           title: "通信エラー",
           answer: "サーバーとの通信に失敗しました。ネットワーク接続をご確認ください。"
@@ -1922,6 +2083,10 @@
         el.threadList.innerHTML = "";
         el.promptInput.value = "";
         el.promptInput.focus();
+      });
+
+      el.reloadLogsBtn.addEventListener("click", () => {
+        fetchMyLogsFromServer();
       });
 
       el.tabLogin.addEventListener("click", () => setAuthTab("login"));
@@ -1976,6 +2141,7 @@
       });
     }
 
+    state.history = loadLocalHistory();
     bindEvents();
     setAuthTab("login");
     renderHistory();
