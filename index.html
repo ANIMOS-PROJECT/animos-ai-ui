@@ -641,6 +641,61 @@
       overflow-x: auto;
     }
 
+    /* Account Settings Panel */
+    .settings-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .settings-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .settings-card {
+      padding: 20px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      box-shadow: var(--shadow-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .settings-card-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .settings-card-desc {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    .method-status-list {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .method-box {
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12.5px;
+    }
+
     /* Hero & Prompt Chips */
     .hero {
       padding: 4px 0 2px;
@@ -984,6 +1039,12 @@
       }
     }
 
+    @media (max-width: 720px) {
+      .method-status-list {
+        grid-template-columns: 1fr;
+      }
+    }
+
     /* Mobile / Smartphone */
     @media (max-width: 820px) {
       .rail-close-btn {
@@ -1043,9 +1104,10 @@
         gap: 14px;
       }
 
-      .gate-card {
+      .gate-card,
+      .settings-card {
         margin-top: 4px;
-        padding: 20px 16px;
+        padding: 18px 14px;
         border-radius: var(--radius-md);
       }
 
@@ -1215,6 +1277,7 @@
           <span id="roleChip" class="role-chip hidden">Member Verified</span>
         </div>
         <div class="topbar-right">
+          <button id="openSettingsBtn" class="btn-ghost hidden" type="button">アカウント設定</button>
           <button id="logoutBtn" class="btn-ghost hidden" type="button">ログアウト</button>
         </div>
       </header>
@@ -1455,6 +1518,125 @@
               </div>
             </div>
           </section>
+
+          <!-- State 5: Account Settings -->
+          <section id="accountSettingsView" class="settings-panel hidden">
+            <div class="settings-header">
+              <div>
+                <span class="gate-kicker">Account Settings</span>
+                <h1 class="gate-title" style="margin-top:6px;">アカウント設定</h1>
+              </div>
+              <button id="backToChatBtn" class="btn-ghost" type="button">← チャットに戻る</button>
+            </div>
+
+            <!-- 表示名変更 -->
+            <form id="displayNameForm" class="settings-card" novalidate>
+              <h2 class="settings-card-title">表示名の変更</h2>
+              <p class="settings-card-desc">
+                ワークスペース上部の挨拶やバッジに表示される名前を変更します（ユーザー名：<span id="settingsUsernameText">-</span>）。
+              </p>
+              <div class="field-group">
+                <label class="field-label" for="settingsDisplayNameInput">新しい表示名</label>
+                <input
+                  id="settingsDisplayNameInput"
+                  class="field-input"
+                  type="text"
+                  maxlength="40"
+                  placeholder="例: 山田 太郎"
+                  required
+                />
+              </div>
+              <div id="displayNameMsgBox" class="auth-info hidden" role="status"></div>
+              <div id="displayNameErrBox" class="auth-error hidden" role="alert"></div>
+              <div>
+                <button id="saveDisplayNameBtn" class="btn-primary" type="submit">表示名を保存</button>
+              </div>
+            </form>
+
+            <!-- ログイン方法（2段階認証）設定 -->
+            <div class="settings-card">
+              <h2 class="settings-card-title">ログイン方法（2段階認証）</h2>
+              <p class="settings-card-desc">
+                ログイン時の2段階認証で利用する優先方法を設定し、LINE・Google・メールの登録状況を確認できます。
+              </p>
+
+              <div class="method-status-list">
+                <div class="method-box">
+                  <strong>LINEログイン</strong>
+                  <span id="lineLinkStatus" class="field-hint">確認中...</span>
+                </div>
+                <div class="method-box">
+                  <strong>Googleリンク</strong>
+                  <span id="googleLinkStatus" class="field-hint">確認中...</span>
+                </div>
+                <div class="method-box">
+                  <strong>メール6桁コード</strong>
+                  <span id="emailLinkStatus" class="field-hint">確認中...</span>
+                </div>
+              </div>
+
+              <div class="field-group">
+                <label class="field-label" for="preferred2faSelect">ログイン時の優先2段階認証</label>
+                <select id="preferred2faSelect" class="scope-select" style="max-width:320px;">
+                  <option value="line">LINEログイン</option>
+                  <option value="google">Googleリンク</option>
+                  <option value="email">メール6桁コード</option>
+                </select>
+              </div>
+
+              <div id="twoFaSettingsMsgBox" class="auth-info hidden" role="status"></div>
+              <div id="twoFaSettingsErrBox" class="auth-error hidden" role="alert"></div>
+              <div>
+                <button id="savePreferred2faBtn" class="btn-ghost" type="button">ログイン方法を保存</button>
+              </div>
+            </div>
+
+            <!-- パスワードリセット -->
+            <form id="passwordResetForm" class="settings-card" novalidate>
+              <h2 class="settings-card-title">パスワードリセット</h2>
+              <p class="settings-card-desc">
+                現在のパスワードを確認したうえで、8〜128文字の新しいパスワードへ変更します。
+              </p>
+              <div class="field-group">
+                <label class="field-label" for="currentPasswordInput">現在のパスワード</label>
+                <input
+                  id="currentPasswordInput"
+                  class="field-input"
+                  type="password"
+                  autocomplete="current-password"
+                  maxlength="128"
+                  required
+                />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="newPasswordInput">新しいパスワード（8〜128文字）</label>
+                <input
+                  id="newPasswordInput"
+                  class="field-input"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  required
+                />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="newPasswordConfirmInput">新しいパスワード（確認用）</label>
+                <input
+                  id="newPasswordConfirmInput"
+                  class="field-input"
+                  type="password"
+                  autocomplete="new-password"
+                  maxlength="128"
+                  required
+                />
+              </div>
+              <div id="passwordResetMsgBox" class="auth-info hidden" role="status"></div>
+              <div id="passwordResetErrBox" class="auth-error hidden" role="alert"></div>
+              <div>
+                <button id="savePasswordResetBtn" class="btn-primary" type="submit">パスワードを更新</button>
+              </div>
+            </form>
+          </section>
         </div>
       </main>
     </div>
@@ -1496,11 +1678,34 @@
       historyList: document.getElementById("historyList"),
       railAuthBadge: document.getElementById("railAuthBadge"),
       roleChip: document.getElementById("roleChip"),
+      openSettingsBtn: document.getElementById("openSettingsBtn"),
       logoutBtn: document.getElementById("logoutBtn"),
       loggedOutView: document.getElementById("loggedOutView"),
       twoFactorView: document.getElementById("twoFactorView"),
       forbiddenView: document.getElementById("forbiddenView"),
       authorizedView: document.getElementById("authorizedView"),
+      accountSettingsView: document.getElementById("accountSettingsView"),
+      backToChatBtn: document.getElementById("backToChatBtn"),
+      settingsUsernameText: document.getElementById("settingsUsernameText"),
+      displayNameForm: document.getElementById("displayNameForm"),
+      settingsDisplayNameInput: document.getElementById("settingsDisplayNameInput"),
+      displayNameMsgBox: document.getElementById("displayNameMsgBox"),
+      displayNameErrBox: document.getElementById("displayNameErrBox"),
+      saveDisplayNameBtn: document.getElementById("saveDisplayNameBtn"),
+      lineLinkStatus: document.getElementById("lineLinkStatus"),
+      googleLinkStatus: document.getElementById("googleLinkStatus"),
+      emailLinkStatus: document.getElementById("emailLinkStatus"),
+      preferred2faSelect: document.getElementById("preferred2faSelect"),
+      savePreferred2faBtn: document.getElementById("savePreferred2faBtn"),
+      twoFaSettingsMsgBox: document.getElementById("twoFaSettingsMsgBox"),
+      twoFaSettingsErrBox: document.getElementById("twoFaSettingsErrBox"),
+      passwordResetForm: document.getElementById("passwordResetForm"),
+      currentPasswordInput: document.getElementById("currentPasswordInput"),
+      newPasswordInput: document.getElementById("newPasswordInput"),
+      newPasswordConfirmInput: document.getElementById("newPasswordConfirmInput"),
+      passwordResetMsgBox: document.getElementById("passwordResetMsgBox"),
+      passwordResetErrBox: document.getElementById("passwordResetErrBox"),
+      savePasswordResetBtn: document.getElementById("savePasswordResetBtn"),
       userGreetingName: document.getElementById("userGreetingName"),
       authCardTitle: document.getElementById("authCardTitle"),
       authCardDesc: document.getElementById("authCardDesc"),
@@ -1636,6 +1841,17 @@
       el.twoFactorInfoBox.classList.remove("hidden");
     }
 
+    function showBoxMessage(boxEl, text) {
+      if (!boxEl) return;
+      if (!text) {
+        boxEl.textContent = "";
+        boxEl.classList.add("hidden");
+        return;
+      }
+      boxEl.textContent = text;
+      boxEl.classList.remove("hidden");
+    }
+
     function setGreetingName(name) {
       const clean = String(name || "").trim().slice(0, 40);
       state.userName = clean;
@@ -1649,6 +1865,160 @@
           sessionStorage.removeItem(CONFIG.USER_STORAGE_KEY);
         }
       } catch (_) {}
+    }
+
+    function openAccountSettingsView() {
+      if (state.authStatus !== "authorized") return;
+      el.authorizedView.classList.add("hidden");
+      el.accountSettingsView.classList.remove("hidden");
+      showBoxMessage(el.displayNameMsgBox, "");
+      showBoxMessage(el.displayNameErrBox, "");
+      showBoxMessage(el.twoFaSettingsMsgBox, "");
+      showBoxMessage(el.twoFaSettingsErrBox, "");
+      showBoxMessage(el.passwordResetMsgBox, "");
+      showBoxMessage(el.passwordResetErrBox, "");
+      closeRailOnMobile();
+      loadAccountSettingsFromServer();
+    }
+
+    function closeAccountSettingsView() {
+      el.accountSettingsView.classList.add("hidden");
+      if (state.authStatus === "authorized") {
+        el.authorizedView.classList.remove("hidden");
+      }
+    }
+
+    async function loadAccountSettingsFromServer() {
+      if (!state.sessionToken) return;
+      el.settingsDisplayNameInput.value = state.userName || "";
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "get_account_settings",
+          sessionToken: state.sessionToken
+        });
+        if (httpStatus === 200 && data.settings) {
+          const s = data.settings;
+          el.settingsUsernameText.textContent = s.username || "-";
+          el.settingsDisplayNameInput.value = s.displayName || state.userName || "";
+          el.lineLinkStatus.textContent = s.lineLinked ? "連携済み" : "未連携（初回ログイン時に紐づけ）";
+          el.googleLinkStatus.textContent = s.googleLinked ? "連携済み" : "未連携（初回ログイン時に紐づけ）";
+          el.emailLinkStatus.textContent = s.email ? `登録済み（${s.email}）` : "未登録";
+          if (["line", "google", "email"].includes(s.preferred2fa)) {
+            el.preferred2faSelect.value = s.preferred2fa;
+          }
+        }
+      } catch (_) {}
+    }
+
+    async function handleDisplayNameSave(e) {
+      e.preventDefault();
+      if (state.busy || state.authStatus !== "authorized") return;
+      showBoxMessage(el.displayNameMsgBox, "");
+      showBoxMessage(el.displayNameErrBox, "");
+
+      const nextName = el.settingsDisplayNameInput.value.trim();
+      if (!nextName || nextName.length > 40) {
+        showBoxMessage(el.displayNameErrBox, "表示名は1〜40文字で入力してください。");
+        return;
+      }
+
+      state.busy = true;
+      el.saveDisplayNameBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "update_display_name",
+          sessionToken: state.sessionToken,
+          displayName: nextName
+        });
+        if (httpStatus === 200 && data.ok) {
+          const finalName = data.displayName || nextName;
+          setGreetingName(finalName);
+          el.roleChip.textContent = `${finalName} • Verified`;
+          showBoxMessage(el.displayNameMsgBox, "表示名を更新しました。");
+        } else {
+          showBoxMessage(el.displayNameErrBox, data.message || "表示名の更新に失敗しました。");
+        }
+      } catch (_) {
+        showBoxMessage(el.displayNameErrBox, "通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.saveDisplayNameBtn.disabled = false;
+      }
+    }
+
+    async function handleSavePreferred2fa() {
+      if (state.busy || state.authStatus !== "authorized") return;
+      showBoxMessage(el.twoFaSettingsMsgBox, "");
+      showBoxMessage(el.twoFaSettingsErrBox, "");
+
+      const method = el.preferred2faSelect.value;
+      state.busy = true;
+      el.savePreferred2faBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "update_preferred_2fa",
+          sessionToken: state.sessionToken,
+          preferred2fa: method
+        });
+        if (httpStatus === 200 && data.ok) {
+          showBoxMessage(el.twoFaSettingsMsgBox, "優先するログイン方法（2段階認証）を保存しました。");
+        } else {
+          showBoxMessage(el.twoFaSettingsErrBox, data.message || "保存に失敗しました。");
+        }
+      } catch (_) {
+        showBoxMessage(el.twoFaSettingsErrBox, "通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.savePreferred2faBtn.disabled = false;
+      }
+    }
+
+    async function handlePasswordResetSubmit(e) {
+      e.preventDefault();
+      if (state.busy || state.authStatus !== "authorized") return;
+      showBoxMessage(el.passwordResetMsgBox, "");
+      showBoxMessage(el.passwordResetErrBox, "");
+
+      const currentPassword = el.currentPasswordInput.value;
+      const newPassword = el.newPasswordInput.value;
+      const confirmPassword = el.newPasswordConfirmInput.value;
+
+      if (!currentPassword) {
+        showBoxMessage(el.passwordResetErrBox, "現在のパスワードを入力してください。");
+        return;
+      }
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        showBoxMessage(el.passwordResetErrBox, "新しいパスワードは8〜128文字で入力してください。");
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        showBoxMessage(el.passwordResetErrBox, "新しいパスワード（確認用）が一致しません。");
+        return;
+      }
+
+      state.busy = true;
+      el.savePasswordResetBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "reset_password",
+          sessionToken: state.sessionToken,
+          currentPassword: currentPassword,
+          newPassword: newPassword
+        });
+        if (httpStatus === 200 && data.ok) {
+          el.currentPasswordInput.value = "";
+          el.newPasswordInput.value = "";
+          el.newPasswordConfirmInput.value = "";
+          showBoxMessage(el.passwordResetMsgBox, data.message || "パスワードを更新しました。");
+        } else {
+          showBoxMessage(el.passwordResetErrBox, data.message || "パスワードの更新に失敗しました。");
+        }
+      } catch (_) {
+        showBoxMessage(el.passwordResetErrBox, "通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.savePasswordResetBtn.disabled = false;
+      }
     }
 
     function setAuthTab(tab) {
@@ -1830,9 +2200,11 @@
         el.loggedOutView.classList.add("hidden");
         el.twoFactorView.classList.add("hidden");
         el.forbiddenView.classList.add("hidden");
+        el.accountSettingsView.classList.add("hidden");
         el.authorizedView.classList.remove("hidden");
         el.roleChip.classList.remove("hidden");
         el.roleChip.textContent = state.userName ? `${state.userName} • Verified` : "Member Verified";
+        el.openSettingsBtn.classList.remove("hidden");
         el.logoutBtn.classList.remove("hidden");
         el.railAuthBadge.className = "badge-ok";
         el.railAuthBadge.textContent = "認証済み";
@@ -1848,7 +2220,9 @@
         el.twoFactorView.classList.remove("hidden");
         el.forbiddenView.classList.add("hidden");
         el.authorizedView.classList.add("hidden");
+        el.accountSettingsView.classList.add("hidden");
         el.roleChip.classList.add("hidden");
+        el.openSettingsBtn.classList.add("hidden");
         el.logoutBtn.classList.remove("hidden");
         el.railAuthBadge.className = "badge-warn";
         el.railAuthBadge.textContent = "2段階認証待ち";
@@ -1867,7 +2241,9 @@
         el.twoFactorView.classList.add("hidden");
         el.forbiddenView.classList.remove("hidden");
         el.authorizedView.classList.add("hidden");
+        el.accountSettingsView.classList.add("hidden");
         el.roleChip.classList.add("hidden");
+        el.openSettingsBtn.classList.add("hidden");
         el.logoutBtn.classList.add("hidden");
         el.railAuthBadge.className = "badge-err";
         el.railAuthBadge.textContent = "利用制限中";
@@ -1884,7 +2260,9 @@
         el.twoFactorView.classList.add("hidden");
         el.forbiddenView.classList.add("hidden");
         el.authorizedView.classList.add("hidden");
+        el.accountSettingsView.classList.add("hidden");
         el.roleChip.classList.add("hidden");
+        el.openSettingsBtn.classList.add("hidden");
         el.logoutBtn.classList.add("hidden");
         el.railAuthBadge.className = "badge-warn";
         el.railAuthBadge.textContent = "未ログイン";
@@ -2215,6 +2593,7 @@
           </span>
         `;
         btn.addEventListener("click", () => {
+          closeAccountSettingsView();
           setMode(item.mode);
           el.promptInput.value = item.prompt || "";
           if (item.prompt && item.answer) {
@@ -2445,6 +2824,7 @@
       });
 
       el.newChatBtn.addEventListener("click", () => {
+        closeAccountSettingsView();
         el.threadList.innerHTML = "";
         el.promptInput.value = "";
         closeRailOnMobile();
@@ -2458,6 +2838,12 @@
       el.clearLogsBtn.addEventListener("click", () => {
         clearAllHistory();
       });
+
+      el.openSettingsBtn.addEventListener("click", openAccountSettingsView);
+      el.backToChatBtn.addEventListener("click", closeAccountSettingsView);
+      el.displayNameForm.addEventListener("submit", handleDisplayNameSave);
+      el.savePreferred2faBtn.addEventListener("click", handleSavePreferred2fa);
+      el.passwordResetForm.addEventListener("submit", handlePasswordResetSubmit);
 
       el.tabLogin.addEventListener("click", () => setAuthTab("login"));
       el.tabRegister.addEventListener("click", () => setAuthTab("register"));
@@ -2493,6 +2879,7 @@
         btn.addEventListener("click", () => {
           setMode(btn.dataset.mode);
           if (btn.classList.contains("nav-item")) {
+            closeAccountSettingsView();
             closeRailOnMobile();
           }
         });
