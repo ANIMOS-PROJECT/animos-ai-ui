@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta http-equiv="X-Content-Type-Options" content="nosniff" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <link rel="icon" href="data:," />
   <title>ANIMOS PROJECT — Internal AI Hub</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
@@ -1735,6 +1736,8 @@
       history: []
     };
 
+    let gsiInitialized = false;
+
     const el = {
       rail: document.getElementById("rail"),
       railBackdrop: document.getElementById("railBackdrop"),
@@ -1890,6 +1893,29 @@
           JSON.stringify(state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS))
         );
       } catch (_) {}
+    }
+
+    function renderHistory() {
+      if (!el.historyList) return;
+      if (!state.history.length) {
+        el.historyList.innerHTML = `<div class="field-hint" style="padding:4px 6px;">スレッド履歴はまだありません</div>`;
+        return;
+      }
+      el.historyList.innerHTML = state.history
+        .map((item, idx) => {
+          const safeTitle = escapeHtml(item.title || item.prompt || "履歴");
+          const safeTime = escapeHtml(item.time || "");
+          return `
+            <div class="history-row">
+              <button class="history-item" type="button" data-history-index="${idx}">
+                <span class="history-title">${safeTitle}</span>
+                <span class="history-meta"><span>${escapeHtml((item.mode || "faq").toUpperCase())}</span><span>${safeTime}</span></span>
+              </button>
+              <button class="history-del-btn" type="button" data-history-delete="${idx}" aria-label="履歴を削除">✕</button>
+            </div>
+          `;
+        })
+        .join("");
     }
 
     function showAuthError(msg) {
@@ -2168,17 +2194,20 @@
       applyLoginMethodPanels();
     }
 
-    function renderDirectGoogleButton() {
-      if (!el.directGoogleSignInBtnWrap || !CONFIG.GOOGLE_CLIENT_ID) return;
+    function ensureGoogleInitialized() {
+      if (gsiInitialized) return true;
+      if (!CONFIG.GOOGLE_CLIENT_ID) return false;
       if (!window.google || !window.google.accounts || !window.google.accounts.id) {
-        setTimeout(renderDirectGoogleButton, 250);
-        return;
+        return false;
       }
-
       window.google.accounts.id.initialize({
         client_id: CONFIG.GOOGLE_CLIENT_ID,
         callback: async (response) => {
           if (!response || !response.credential) return;
+          if (state.authStatus === "pending_2fa" && state.challengeToken) {
+            await handleGoogleCredentialResponse(response);
+            return;
+          }
           showBoxMessage(el.directLoginErrorBox, "");
           showBoxMessage(el.directLoginInfoBox, "Googleアカウントを確認中...");
           try {
@@ -2200,6 +2229,16 @@
           }
         }
       });
+      gsiInitialized = true;
+      return true;
+    }
+
+    function renderDirectGoogleButton() {
+      if (!el.directGoogleSignInBtnWrap || !CONFIG.GOOGLE_CLIENT_ID) return;
+      if (!ensureGoogleInitialized()) {
+        setTimeout(renderDirectGoogleButton, 250);
+        return;
+      }
 
       el.directGoogleSignInBtnWrap.innerHTML = "";
       window.google.accounts.id.renderButton(el.directGoogleSignInBtnWrap, {
@@ -2213,15 +2252,10 @@
 
     function renderGoogleButton() {
       if (!el.googleSignInBtnWrap || !CONFIG.GOOGLE_CLIENT_ID) return;
-      if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+      if (!ensureGoogleInitialized()) {
         setTimeout(renderGoogleButton, 250);
         return;
       }
-
-      window.google.accounts.id.initialize({
-        client_id: CONFIG.GOOGLE_CLIENT_ID,
-        callback: handleGoogleCredentialResponse
-      });
 
       el.googleSignInBtnWrap.innerHTML = "";
       window.google.accounts.id.renderButton(el.googleSignInBtnWrap, {
@@ -2231,6 +2265,30 @@
         shape: "pill",
         width: Math.min(300, Math.max(220, window.innerWidth - 90))
       });
+    }
+
+    async function handleGoogleCredentialResponse(response) {
+      if (!response || !response.credential || !state.challengeToken) return;
+      showTwoFactorError("");
+      showTwoFactorInfo("Googleアカウントを確認中...");
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "verify_google_2fa",
+          challengeToken: state.challengeToken,
+          idToken: response.credential
+        });
+        showTwoFactorInfo("");
+        if (httpStatus === 200 && data.ok && data.sessionToken) {
+          setAuthState("authorized", data.sessionToken, data.displayName || data.username || state.pendingUserName);
+        } else if (httpStatus === 403 || data.authStatus === "forbidden") {
+          setAuthState("forbidden");
+        } else {
+          showTwoFactorError(data.message || "Google認証に失敗しました。");
+        }
+      } catch (_) {
+        showTwoFactorInfo("");
+        showTwoFactorError("通信エラーが発生しました。");
+      }
     }
 
     function setTwoFactorMethod(method) {
@@ -2428,7 +2486,467 @@
       }
     }
 
-    async function verifySessionOnLoad() {
+    async function handleAuthSubmit(e) {
+      e.preventDefault();
+      if (state.busy) return;
+      showAuthError("");
+
+      const username = el.authUsername.value.trim();
+      const displayName = el.authDisplayName.value.trim();
+      const email = el.authEmail.value.trim();
+      const password = el.authPassword.value;
+      const passwordConfirm = el.authPasswordConfirm.value;
+      const isRegister = state.authTab === "register";
+
+      if (!/^[A-Za-z0-9._-]{3,32}$/.test(username)) {
+        showAuthError("ユーザー名は3〜32文字の半角英数字・ドット・アンダースコア・ハイフンで入力してください。");
+        return;
+      }
+      if (isRegister && (!displayName || displayName.length > 40)) {
+        showAuthError("表示名は1〜40文字で入力してください。");
+        return;
+      }
+      if (isRegister && (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120)) {
+        showAuthError("有効なメールアドレスを入力してください。");
+        return;
+      }
+      if (password.length < 8 || password.length > 128) {
+        showAuthError("パスワードは8〜128文字で入力してください。");
+        return;
+      }
+      if (isRegister && password !== passwordConfirm) {
+        showAuthError("確認用パスワードが一致しません。");
+        return;
+      }
+
+      state.busy = true;
+      el.authSubmitBtn.disabled = true;
+
+      try {
+        const payload = isRegister
+          ? { action: "register", username, displayName, email, password }
+          : { action: "login", username, password };
+
+        const { httpStatus, data } = await callApiPost(payload);
+
+        if (httpStatus === 200 && data.ok && data.challengeToken) {
+          state.challengeToken = data.challengeToken;
+          state.pendingUserName = data.displayName || displayName || username;
+          state.maskedEmail = data.maskedEmail || "";
+          setGreetingName(state.pendingUserName);
+          el.authPassword.value = "";
+          el.authPasswordConfirm.value = "";
+          showTwoFactorError("");
+          showTwoFactorInfo(data.message || "2段階認証を完了してください。");
+          setAuthState("pending_2fa");
+        } else if (httpStatus === 403 || data.authStatus === "forbidden") {
+          setAuthState("forbidden");
+        } else {
+          showAuthError(data.message || (isRegister ? "新規登録に失敗しました。" : "ユーザー名またはパスワードが正しくありません。"));
+        }
+      } catch (_) {
+        showAuthError("認証サーバーとの通信に失敗しました。時間をおいて再度お試しください。");
+      } finally {
+        state.busy = false;
+        el.authSubmitBtn.disabled = false;
+      }
+    }
+
+    async function handleDirectLineLogin() {
+      if (state.busy) return;
+      showBoxMessage(el.directLoginErrorBox, "");
+      showBoxMessage(el.directLoginInfoBox, "LINEログインURLを発行中...");
+      state.busy = true;
+      el.directLineLoginBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "start_direct_line_login",
+          returnUrl: window.location.href.split("#")[0]
+        });
+        if (httpStatus === 200 && data.ok && data.authUrl) {
+          window.location.href = data.authUrl;
+        } else {
+          showBoxMessage(el.directLoginInfoBox, "");
+          showBoxMessage(el.directLoginErrorBox, data.message || "LINEログインを開始できませんでした。");
+        }
+      } catch (_) {
+        showBoxMessage(el.directLoginInfoBox, "");
+        showBoxMessage(el.directLoginErrorBox, "通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.directLineLoginBtn.disabled = false;
+      }
+    }
+
+    async function handleSendDirectEmailCode() {
+      if (state.busy) return;
+      showBoxMessage(el.directLoginErrorBox, "");
+      showBoxMessage(el.directLoginInfoBox, "");
+      const identifier = el.directEmailIdentifier.value.trim();
+      if (!identifier) {
+        showBoxMessage(el.directLoginErrorBox, "登録メールアドレスまたはユーザー名を入力してください。");
+        return;
+      }
+      state.busy = true;
+      el.sendDirectEmailCodeBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "send_direct_email_code",
+          identifier
+        });
+        if (httpStatus === 200 && data.ok) {
+          state.directEmailChallengeToken = data.challengeToken || "";
+          el.directEmailCodeGroup.classList.remove("hidden");
+          showBoxMessage(el.directLoginInfoBox, data.message || "6桁の確認コードを送信しました。");
+        } else {
+          showBoxMessage(el.directLoginErrorBox, data.message || "コード送信に失敗しました。");
+        }
+      } catch (_) {
+        showBoxMessage(el.directLoginErrorBox, "通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.sendDirectEmailCodeBtn.disabled = false;
+      }
+    }
+
+    async function handleVerifyDirectEmailCode() {
+      if (state.busy) return;
+      showBoxMessage(el.directLoginErrorBox, "");
+      const code = el.directEmailCodeInput.value.trim();
+      if (!/^\d{6}$/.test(code)) {
+        showBoxMessage(el.directLoginErrorBox, "6桁の数字コードを入力してください。");
+        return;
+      }
+      state.busy = true;
+      el.verifyDirectEmailCodeBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "verify_direct_email_code",
+          challengeToken: state.directEmailChallengeToken,
+          identifier: el.directEmailIdentifier.value.trim(),
+          code
+        });
+        if (httpStatus === 200 && data.ok && data.sessionToken) {
+          el.directEmailCodeInput.value = "";
+          setAuthState("authorized", data.sessionToken, data.displayName || data.username || "");
+        } else if (httpStatus === 403 || data.authStatus === "forbidden") {
+          setAuthState("forbidden");
+        } else {
+          showBoxMessage(el.directLoginErrorBox, data.message || "確認コードが正しくありません。");
+        }
+      } catch (_) {
+        showBoxMessage(el.directLoginErrorBox, "通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.verifyDirectEmailCodeBtn.disabled = false;
+      }
+    }
+
+    async function handleLineTwoFactor() {
+      if (!state.challengeToken || state.busy) return;
+      showTwoFactorError("");
+      showTwoFactorInfo("LINE認証URLを発行中...");
+      state.busy = true;
+      el.lineTwoFactorBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "start_line_2fa",
+          challengeToken: state.challengeToken,
+          returnUrl: window.location.href.split("#")[0]
+        });
+        if (httpStatus === 200 && data.ok && data.authUrl) {
+          window.location.href = data.authUrl;
+        } else {
+          showTwoFactorInfo("");
+          showTwoFactorError(data.message || "LINE認証を開始できませんでした。");
+        }
+      } catch (_) {
+        showTwoFactorInfo("");
+        showTwoFactorError("通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.lineTwoFactorBtn.disabled = false;
+      }
+    }
+
+    async function handleSendOrResendEmailCode() {
+      if (!state.challengeToken || state.busy) return;
+      showTwoFactorError("");
+      showTwoFactorInfo("確認コードを送信中...");
+      state.busy = true;
+      el.twoFactorResendBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "send_email_2fa",
+          challengeToken: state.challengeToken
+        });
+        if (httpStatus === 200 && data.ok) {
+          showTwoFactorInfo(data.message || "6桁の確認コードを送信しました。");
+        } else {
+          showTwoFactorInfo("");
+          showTwoFactorError(data.message || "メールコードの送信に失敗しました。");
+        }
+      } catch (_) {
+        showTwoFactorInfo("");
+        showTwoFactorError("通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.twoFactorResendBtn.disabled = false;
+      }
+    }
+
+    async function handleVerifyEmailCode() {
+      if (!state.challengeToken || state.busy) return;
+      showTwoFactorError("");
+      const code = el.twoFactorCode.value.trim();
+      if (!/^\d{6}$/.test(code)) {
+        showTwoFactorError("6桁の数字コードを入力してください。");
+        return;
+      }
+      state.busy = true;
+      el.twoFactorSubmitBtn.disabled = true;
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "verify_email_2fa",
+          challengeToken: state.challengeToken,
+          code
+        });
+        if (httpStatus === 200 && data.ok && data.sessionToken) {
+          el.twoFactorCode.value = "";
+          showTwoFactorInfo("");
+          setAuthState("authorized", data.sessionToken, data.displayName || data.username || state.pendingUserName);
+        } else if (httpStatus === 403 || data.authStatus === "forbidden") {
+          setAuthState("forbidden");
+        } else {
+          showTwoFactorError(data.message || "確認コードが正しくありません。");
+        }
+      } catch (_) {
+        showTwoFactorError("通信エラーが発生しました。");
+      } finally {
+        state.busy = false;
+        el.twoFactorSubmitBtn.disabled = false;
+      }
+    }
+
+    async function handleLogout() {
+      if (state.sessionToken) {
+        try {
+          await callApiPost({
+            action: "logout",
+            sessionToken: state.sessionToken
+          });
+        } catch (_) {}
+      }
+      setAuthState("logged_out");
+    }
+
+    function setMode(nextMode) {
+      if (!["faq", "mail", "mtg"].includes(nextMode)) return;
+      state.mode = nextMode;
+
+      document.querySelectorAll("[data-mode]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mode === nextMode);
+      });
+
+      const placeholders = {
+        faq: "「これなんだっけ？」の質問や、社内・プロジェクトのルールを入力...",
+        mail: "{{宛先名}} や {{日程候補}} などのプレースホルダーを使ってメール要件を入力...",
+        mtg: "MTGの目的・参加者・共有したい進捗や論点を入力..."
+      };
+      el.promptInput.placeholder = placeholders[nextMode] || placeholders.faq;
+    }
+
+    function appendUserMessage(text, timeStr = formatNowTime()) {
+      const div = document.createElement("div");
+      div.className = "msg-user";
+      div.textContent = text;
+      div.title = timeStr;
+      el.threadList.appendChild(div);
+      scrollToBottom();
+    }
+
+    function createThinkingCard() {
+      const card = document.createElement("div");
+      card.className = "thinking-card";
+      card.innerHTML = `
+        <div class="pulse-dots" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+        <span>ワークスペースAIが回答を作成しています...</span>
+      `;
+      el.threadList.appendChild(card);
+      scrollToBottom();
+      return card;
+    }
+
+    function appendAssistantMessage({ answer, mode, sources = [], timeStr = formatNowTime() }) {
+      const card = document.createElement("div");
+      card.className = "msg-assistant";
+
+      const head = document.createElement("div");
+      head.className = "msg-head";
+
+      const metaSpan = document.createElement("span");
+      metaSpan.textContent = `ANIMOS AI • ${(mode || "faq").toUpperCase()} • ${timeStr}`;
+
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "copy-btn";
+      copyBtn.type = "button";
+      copyBtn.textContent = "コピー";
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(answer);
+          copyBtn.textContent = "コピー済み";
+          setTimeout(() => {
+            copyBtn.textContent = "コピー";
+          }, 1500);
+        } catch (_) {
+          copyBtn.textContent = "コピー不可";
+        }
+      });
+
+      head.appendChild(metaSpan);
+      head.appendChild(copyBtn);
+
+      const body = document.createElement("div");
+      body.className = "msg-body";
+      body.textContent = answer;
+
+      card.appendChild(head);
+      card.appendChild(body);
+
+      if (Array.isArray(sources) && sources.length > 0) {
+        const srcWrap = document.createElement("div");
+        srcWrap.className = "msg-sources";
+        sources.forEach((s) => {
+          const tag = document.createElement("span");
+          tag.className = "source-tag";
+          tag.textContent = String(s);
+          srcWrap.appendChild(tag);
+        });
+        card.appendChild(srcWrap);
+      }
+
+      el.threadList.appendChild(card);
+      scrollToBottom();
+    }
+
+    function scrollToBottom() {
+      if (!el.contentScroll) return;
+      requestAnimationFrame(() => {
+        el.contentScroll.scrollTop = el.contentScroll.scrollHeight;
+      });
+    }
+
+    async function sendPrompt(overrideText = "", overrideMode = "") {
+      if (state.busy || state.authStatus !== "authorized") return;
+
+      const rawText = (overrideText || el.promptInput.value || "").trim();
+      if (!rawText) return;
+
+      if (rawText.length > CONFIG.MAX_PROMPT_LENGTH) {
+        appendAssistantMessage({
+          answer: `入力文字数が上限（${CONFIG.MAX_PROMPT_LENGTH}文字）を超えています。短くして再送してください。`,
+          mode: state.mode
+        });
+        return;
+      }
+
+      const activeMode = overrideMode || state.mode;
+      if (overrideMode) setMode(overrideMode);
+
+      if (!overrideText) {
+        el.promptInput.value = "";
+      }
+
+      closeAccountSettingsView();
+      closeRailOnMobile();
+
+      const nowTime = formatNowTime();
+      appendUserMessage(rawText, nowTime);
+
+      state.busy = true;
+      el.sendBtn.disabled = true;
+      const thinkingCard = createThinkingCard();
+
+      try {
+        const { httpStatus, data } = await callApiPost({
+          action: "ask",
+          sessionToken: state.sessionToken,
+          mode: activeMode,
+          scope: el.scopeSelect.value,
+          prompt: rawText
+        });
+
+        thinkingCard.remove();
+
+        if (httpStatus === 401 || data.authStatus === "logged_out") {
+          setAuthState("logged_out");
+          return;
+        }
+        if (httpStatus === 403 || data.authStatus === "forbidden") {
+          setAuthState("forbidden");
+          return;
+        }
+
+        const answerText = data.answer || data.message || "回答を取得できませんでした。";
+        appendAssistantMessage({
+          answer: answerText,
+          mode: activeMode,
+          sources: Array.isArray(data.sources) ? data.sources : [],
+          timeStr: nowTime
+        });
+
+        state.history.unshift({
+          timestamp: new Date().toISOString(),
+          title: rawText.slice(0, 36),
+          prompt: rawText,
+          answer: answerText,
+          mode: activeMode,
+          time: nowTime
+        });
+        state.history = state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS);
+        saveLocalHistory();
+        renderHistory();
+      } catch (_) {
+        thinkingCard.remove();
+        appendAssistantMessage({
+          answer: "通信エラーが発生しました。ネットワーク状態またはGASエンドポイントを確認してください。",
+          mode: activeMode,
+          timeStr: nowTime
+        });
+      } finally {
+        state.busy = false;
+        el.sendBtn.disabled = false;
+      }
+    }
+
+    async function checkSessionOnLoad() {
+      const hash = window.location.hash || "";
+      if (hash.startsWith("#line_auth=")) {
+        const payloadEncoded = hash.slice("#line_auth=".length);
+        try {
+          window.history.replaceState(null, "", window.location.pathname + window.location.search);
+        } catch (_) {}
+        try {
+          const decoded = JSON.parse(decodeURIComponent(payloadEncoded));
+          if (decoded && decoded.ok && decoded.sessionToken) {
+            setAuthState("authorized", decoded.sessionToken, decoded.displayName || decoded.username || "");
+            return;
+          }
+          if (decoded && decoded.authStatus === "forbidden") {
+            setAuthState("forbidden");
+            return;
+          }
+          if (decoded && decoded.message) {
+            setAuthState("logged_out");
+            showAuthError(decoded.message);
+            showBoxMessage(el.directLoginErrorBox, decoded.message);
+            return;
+          }
+        } catch (_) {}
+      }
+
       let savedToken = "";
       let savedName = "";
       try {
@@ -2447,13 +2965,12 @@
 
       try {
         const { httpStatus, data } = await callApiPost({
-          action: "auth_verify",
+          action: "session_status",
           sessionToken: savedToken
         });
-
-        if (httpStatus === 200 && data.authorized) {
+        if (httpStatus === 200 && data.authenticated) {
           setAuthState("authorized", savedToken, data.displayName || data.username || savedName);
-        } else if (data.forbidden || httpStatus === 403) {
+        } else if (httpStatus === 403 || data.authStatus === "forbidden") {
           setAuthState("forbidden");
         } else {
           setAuthState("logged_out");
@@ -2463,621 +2980,14 @@
       }
     }
 
-    async function handleAuthSubmit(event) {
-      event.preventDefault();
-      if (state.busy) return;
-      showAuthError("");
-
-      const username = el.authUsername.value.trim().toLowerCase();
-      const password = el.authPassword.value;
-      const isRegister = state.authTab === "register";
-
-      if (!/^[a-z0-9_.-]{3,32}$/.test(username)) {
-        showAuthError("ユーザー名は3〜32文字の半角英数字・._-で入力してください。");
-        el.authUsername.focus();
-        return;
-      }
-
-      let displayName = username;
-      let email = "";
-      if (isRegister) {
-        displayName = el.authDisplayName.value.trim();
-        email = el.authEmail.value.trim().toLowerCase();
-        if (!displayName || displayName.length > 40) {
-          showAuthError("表示名は1〜40文字で入力してください。");
-          el.authDisplayName.focus();
-          return;
-        }
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          showAuthError("有効なメールアドレスを入力してください。");
-          el.authEmail.focus();
-          return;
-        }
-      }
-
-      if (password.length < 8) {
-        showAuthError("パスワードは8文字以上で入力してください。");
-        el.authPassword.focus();
-        return;
-      }
-
-      if (isRegister && password !== el.authPasswordConfirm.value) {
-        showAuthError("確認用パスワードが一致しません。");
-        el.authPasswordConfirm.focus();
-        return;
-      }
-
-      state.busy = true;
-      el.authSubmitBtn.disabled = true;
-      el.authSubmitBtn.textContent = isRegister ? "登録中..." : "確認中...";
-
-      try {
-        const payload = isRegister
-          ? { action: "register", username, password, displayName, email }
-          : { action: "login", username, password };
-
-        const { httpStatus, data } = await callApiPost(payload);
-
-        if (httpStatus === 200 && data.ok && data.requires2fa && data.challengeToken) {
-          state.challengeToken = data.challengeToken;
-          state.pendingUserName = data.displayName || data.username || displayName;
-          state.maskedEmail = data.maskedEmail || "";
-          el.twoFactorCode.value = "";
-          showTwoFactorError("");
-          showTwoFactorInfo(data.message || "2段階認証を完了してください。");
-          setAuthState("pending_2fa");
-          setTwoFactorMethod(data.preferred2fa || "line");
-          return;
-        }
-
-        if (httpStatus === 200 && data.ok && data.sessionToken) {
-          el.authPassword.value = "";
-          el.authPasswordConfirm.value = "";
-          setAuthState("authorized", data.sessionToken, data.displayName || data.username || username);
-          return;
-        }
-
-        if (httpStatus === 403 || data.authStatus === "forbidden") {
-          setAuthState("forbidden");
-          return;
-        }
-
-        showAuthError(data.message || "認証に失敗しました。入力内容をご確認ください。");
-      } catch (_) {
-        showAuthError("通信エラーが発生しました。時間をおいて再度お試しください。");
-      } finally {
-        state.busy = false;
-        el.authSubmitBtn.disabled = false;
-        el.authSubmitBtn.textContent = isRegister ? "登録して2段階認証へ" : "ログイン（次へ：2段階認証）";
-      }
-    }
-
-    async function startDirectLineLogin() {
-      if (state.busy) return;
-      showBoxMessage(el.directLoginErrorBox, "");
-      showBoxMessage(el.directLoginInfoBox, "");
-
-      state.busy = true;
-      el.directLineLoginBtn.disabled = true;
-      const popup = window.open("", "animos_line_direct_login", "width=480,height=680");
-
-      try {
-        const url = `${CONFIG.API_ENDPOINT}?action=line_direct_login_start`;
-        const res = await fetch(url, { method: "GET" });
-        const data = await res.json();
-
-        if (!data || !data.ok || !data.authUrl) {
-          if (popup && !popup.closed) popup.close();
-          showBoxMessage(el.directLoginErrorBox, (data && data.message) || "LINEログインURLの取得に失敗しました。");
-          return;
-        }
-
-        if (popup && !popup.closed) {
-          popup.location.href = data.authUrl;
-        } else {
-          window.location.href = data.authUrl;
-        }
-      } catch (_) {
-        if (popup && !popup.closed) popup.close();
-        showBoxMessage(el.directLoginErrorBox, "LINEログインの開始中に通信エラーが発生しました。");
-      } finally {
-        state.busy = false;
-        el.directLineLoginBtn.disabled = false;
-      }
-    }
-
-    async function handleSendDirectEmailCode() {
-      if (state.busy) return;
-      showBoxMessage(el.directLoginErrorBox, "");
-      showBoxMessage(el.directLoginInfoBox, "");
-
-      const identifier = el.directEmailIdentifier.value.trim();
-      if (!identifier) {
-        showBoxMessage(el.directLoginErrorBox, "登録メールアドレスまたはユーザー名を入力してください。");
-        el.directEmailIdentifier.focus();
-        return;
-      }
-
-      state.busy = true;
-      el.sendDirectEmailCodeBtn.disabled = true;
-      try {
-        const { httpStatus, data } = await callApiPost({
-          action: "send_direct_email_login",
-          email: identifier
-        });
-        if (httpStatus === 200 && data.ok && data.challengeToken) {
-          state.directEmailChallengeToken = data.challengeToken;
-          el.directEmailCodeGroup.classList.remove("hidden");
-          showBoxMessage(el.directLoginInfoBox, data.message || "確認コードを送信しました。");
-        } else if (httpStatus === 403 || data.authStatus === "forbidden") {
-          setAuthState("forbidden");
-        } else {
-          showBoxMessage(el.directLoginErrorBox, data.message || "コード送信に失敗しました。");
-        }
-      } catch (_) {
-        showBoxMessage(el.directLoginErrorBox, "通信エラーが発生しました。");
-      } finally {
-        state.busy = false;
-        el.sendDirectEmailCodeBtn.disabled = false;
-      }
-    }
-
-    async function handleVerifyDirectEmailCode() {
-      if (state.busy) return;
-      showBoxMessage(el.directLoginErrorBox, "");
-
-      const code = el.directEmailCodeInput.value.trim();
-      if (!state.directEmailChallengeToken || !/^\d{6}$/.test(code)) {
-        showBoxMessage(el.directLoginErrorBox, "6桁の確認コードを半角数字で入力してください。");
-        el.directEmailCodeInput.focus();
-        return;
-      }
-
-      state.busy = true;
-      el.verifyDirectEmailCodeBtn.disabled = true;
-      try {
-        const { httpStatus, data } = await callApiPost({
-          action: "verify_direct_email_login",
-          challengeToken: state.directEmailChallengeToken,
-          code
-        });
-        if (httpStatus === 200 && data.ok && data.sessionToken) {
-          el.directEmailCodeInput.value = "";
-          setAuthState("authorized", data.sessionToken, data.displayName || data.username || "");
-        } else {
-          showBoxMessage(el.directLoginErrorBox, data.message || "コード確認に失敗しました。");
-        }
-      } catch (_) {
-        showBoxMessage(el.directLoginErrorBox, "通信エラーが発生しました。");
-      } finally {
-        state.busy = false;
-        el.verifyDirectEmailCodeBtn.disabled = false;
-      }
-    }
-
-    async function startLineTwoFactor() {
-      if (!state.challengeToken || state.busy) return;
-      showTwoFactorError("");
-      showTwoFactorInfo("");
-
-      state.busy = true;
-      el.lineTwoFactorBtn.disabled = true;
-
-      const popup = window.open("", "animos_line_2fa", "width=480,height=680");
-
-      try {
-        const url = `${CONFIG.API_ENDPOINT}?action=line_auth_start&challengeToken=${encodeURIComponent(state.challengeToken)}`;
-        const res = await fetch(url, { method: "GET" });
-        const data = await res.json();
-
-        if (!data || !data.ok || !data.authUrl) {
-          if (popup && !popup.closed) popup.close();
-          showTwoFactorError((data && data.message) || "LINE認証URLの取得に失敗しました。");
-          return;
-        }
-
-        if (popup && !popup.closed) {
-          popup.location.href = data.authUrl;
-        } else {
-          window.location.href = data.authUrl;
-        }
-      } catch (_) {
-        if (popup && !popup.closed) popup.close();
-        showTwoFactorError("LINE認証の開始中に通信エラーが発生しました。");
-      } finally {
-        state.busy = false;
-        el.lineTwoFactorBtn.disabled = false;
-      }
-    }
-
-    window.addEventListener("message", (event) => {
-      const msg = event && event.data;
-      if (!msg || msg.type !== "ANIMOS_LINE_2FA_RESULT") return;
-
-      const payload = msg.payload || {};
-      if (payload.ok && payload.sessionToken) {
-        el.authPassword.value = "";
-        el.authPasswordConfirm.value = "";
-        el.twoFactorCode.value = "";
-        el.directEmailCodeInput.value = "";
-        const finalName = payload.displayName || state.pendingUserName || payload.username || "";
-        setAuthState("authorized", payload.sessionToken, finalName);
-      } else if (payload.authStatus === "forbidden") {
-        setAuthState("forbidden");
-      } else if (state.authStatus === "pending_2fa") {
-        showTwoFactorError(payload.message || "LINE認証に失敗しました。");
-      } else {
-        showBoxMessage(el.directLoginErrorBox, payload.message || "LINEログインに失敗しました。");
-      }
-    });
-
-    async function handleGoogleCredentialResponse(response) {
-      if (!response || !response.credential || !state.challengeToken) return;
-      showTwoFactorError("");
-      showTwoFactorInfo("Googleアカウントを検証中...");
-
-      try {
-        const { httpStatus, data } = await callApiPost({
-          action: "verify_google_2fa",
-          challengeToken: state.challengeToken,
-          idToken: response.credential
-        });
-
-        if (httpStatus === 200 && data.ok && data.sessionToken) {
-          el.authPassword.value = "";
-          el.authPasswordConfirm.value = "";
-          el.twoFactorCode.value = "";
-          const finalName = data.displayName || state.pendingUserName || data.username || "";
-          setAuthState("authorized", data.sessionToken, finalName);
-          return;
-        }
-
-        if (data.expired2fa) {
-          setAuthState("logged_out");
-          showAuthError(data.message || "2FAセッションの有効期限が切れました。再度ログインしてください。");
-          return;
-        }
-
-        showTwoFactorInfo("");
-        showTwoFactorError(data.message || "Googleリンクによる認証に失敗しました。");
-      } catch (_) {
-        showTwoFactorInfo("");
-        showTwoFactorError("Google認証の検証中に通信エラーが発生しました。");
-      }
-    }
-
-    async function handleSendEmailCode() {
-      if (!state.challengeToken || state.busy) return;
-      showTwoFactorError("");
-      showTwoFactorInfo("");
-
-      state.busy = true;
-      el.twoFactorResendBtn.disabled = true;
-
-      try {
-        const { httpStatus, data } = await callApiPost({
-          action: "send_email_2fa",
-          challengeToken: state.challengeToken
-        });
-
-        if (httpStatus === 200 && data.ok) {
-          if (data.maskedEmail) state.maskedEmail = data.maskedEmail;
-          showTwoFactorInfo(data.message || "確認コードを送信しました。");
-        } else if (data.expired2fa) {
-          setAuthState("logged_out");
-          showAuthError(data.message || "有効期限が切れました。再度ログインしてください。");
-        } else {
-          showTwoFactorError(data.message || "確認コードの送信に失敗しました。");
-        }
-      } catch (_) {
-        showTwoFactorError("通信エラーが発生しました。");
-      } finally {
-        state.busy = false;
-        el.twoFactorResendBtn.disabled = false;
-      }
-    }
-
-    async function handleVerifyEmailCode() {
-      if (!state.challengeToken || state.busy) return;
-      showTwoFactorError("");
-
-      const code = el.twoFactorCode.value.trim();
-      if (!/^\d{6}$/.test(code)) {
-        showTwoFactorError("6桁の確認コードを半角数字で入力してください。");
-        el.twoFactorCode.focus();
-        return;
-      }
-
-      state.busy = true;
-      el.twoFactorSubmitBtn.disabled = true;
-
-      try {
-        const { httpStatus, data } = await callApiPost({
-          action: "verify_email_2fa",
-          challengeToken: state.challengeToken,
-          code
-        });
-
-        if (httpStatus === 200 && data.ok && data.sessionToken) {
-          el.authPassword.value = "";
-          el.authPasswordConfirm.value = "";
-          el.twoFactorCode.value = "";
-          const finalName = data.displayName || state.pendingUserName || data.username || "";
-          setAuthState("authorized", data.sessionToken, finalName);
-          return;
-        }
-
-        if (data.expired2fa) {
-          setAuthState("logged_out");
-          showAuthError(data.message || "確認コードの有効期限が切れました。もう一度ログインしてください。");
-          return;
-        }
-
-        showTwoFactorError(data.message || "確認コードの検証に失敗しました。");
-      } catch (_) {
-        showTwoFactorError("通信エラーが発生しました。");
-      } finally {
-        state.busy = false;
-        el.twoFactorSubmitBtn.disabled = false;
-      }
-    }
-
-    function setMode(nextMode) {
-      if (!["faq", "mail", "mtg"].includes(nextMode)) return;
-      state.mode = nextMode;
-
-      document.querySelectorAll(".nav-item[data-mode]").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.mode === nextMode);
-      });
-      document.querySelectorAll(".mode-tab[data-mode]").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.mode === nextMode);
-      });
-    }
-
-    function renderHistory() {
-      el.historyList.innerHTML = "";
-      if (!state.history.length) {
-        const empty = document.createElement("div");
-        empty.className = "field-hint";
-        empty.style.padding = "4px 8px";
-        empty.textContent = "まだ履歴はありません";
-        el.historyList.appendChild(empty);
-        return;
-      }
-
-      state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS).forEach((item, idx) => {
-        const row = document.createElement("div");
-        row.className = "history-row";
-
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "history-item";
-        btn.innerHTML = `
-          <span class="history-title">${escapeHtml(item.title)}</span>
-          <span class="history-meta">
-            <span>${escapeHtml(String(item.mode || "faq").toUpperCase())}</span>
-            <span>${escapeHtml(item.time || "")}</span>
-          </span>
-        `;
-        btn.addEventListener("click", () => {
-          closeAccountSettingsView();
-          setMode(item.mode);
-          el.promptInput.value = item.prompt || "";
-          if (item.prompt && item.answer) {
-            el.threadList.innerHTML = "";
-            appendUserMessage(item.prompt);
-            appendAssistantMessage({
-              title: `過去ログ (${String(item.mode || "faq").toUpperCase()})`,
-              answer: item.answer
-            });
-          }
-          closeRailOnMobile();
-          el.promptInput.focus();
-        });
-
-        const delBtn = document.createElement("button");
-        delBtn.type = "button";
-        delBtn.className = "history-del-btn";
-        delBtn.title = "この履歴を削除";
-        delBtn.setAttribute("aria-label", "この履歴を削除");
-        delBtn.textContent = "✕";
-        delBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          deleteSingleHistory(idx);
-        });
-
-        row.appendChild(btn);
-        row.appendChild(delBtn);
-        el.historyList.appendChild(row);
-      });
-    }
-
-    function appendUserMessage(text) {
-      const div = document.createElement("div");
-      div.className = "msg-user";
-      div.textContent = text;
-      el.threadList.appendChild(div);
-    }
-
-    function createThinkingCard() {
-      const card = document.createElement("div");
-      card.className = "thinking-card";
-      card.innerHTML = `
-        <div class="pulse-dots" aria-hidden="true"><span></span><span></span><span></span></div>
-        <span class="thinking-label">考え中....（根拠資料を確認しています）</span>
-      `;
-      el.threadList.appendChild(card);
-      card.scrollIntoView({ behavior: "smooth", block: "nearest" });
-
-      const labelEl = card.querySelector(".thinking-label");
-      const timer = setTimeout(() => {
-        if (labelEl) {
-          labelEl.textContent = "考え中....（回答を作成しています）";
-        }
-      }, 1500);
-
-      return {
-        remove() {
-          clearTimeout(timer);
-          if (card.parentNode) {
-            card.parentNode.removeChild(card);
-          }
-        }
-      };
-    }
-
-    function appendAssistantMessage({ title, answer, sources = [] }) {
-      const wrap = document.createElement("article");
-      wrap.className = "msg-assistant";
-
-      const head = document.createElement("div");
-      head.className = "msg-head";
-      head.innerHTML = `<span>${escapeHtml(title || "ANIMOS AI 回答")}</span>`;
-
-      const copyBtn = document.createElement("button");
-      copyBtn.type = "button";
-      copyBtn.className = "copy-btn";
-      copyBtn.textContent = "コピー";
-      copyBtn.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(answer || "");
-          copyBtn.textContent = "コピー済み";
-          setTimeout(() => { copyBtn.textContent = "コピー"; }, 1400);
-        } catch (_) {
-          copyBtn.textContent = "失敗";
-        }
-      });
-      head.appendChild(copyBtn);
-
-      const body = document.createElement("div");
-      body.className = "msg-body";
-      body.textContent = answer || "";
-
-      wrap.appendChild(head);
-      wrap.appendChild(body);
-
-      if (Array.isArray(sources) && sources.length > 0) {
-        const srcBox = document.createElement("div");
-        srcBox.className = "msg-sources";
-        sources.forEach((s) => {
-          const tag = document.createElement("span");
-          tag.className = "source-tag";
-          tag.textContent = `参照: ${s}`;
-          srcBox.appendChild(tag);
-        });
-        wrap.appendChild(srcBox);
-      }
-
-      el.threadList.appendChild(wrap);
-      wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    }
-
-    async function handleSendPrompt(overridePrompt = "", overrideMode = "") {
-      if (state.busy || state.authStatus !== "authorized") return;
-
-      if (overrideMode) setMode(overrideMode);
-      const rawPrompt = String(overridePrompt || el.promptInput.value || "").trim();
-      if (!rawPrompt) return;
-
-      if (rawPrompt.length > CONFIG.MAX_PROMPT_LENGTH) {
-        appendAssistantMessage({
-          title: "入力文字数超過",
-          answer: `入力は${CONFIG.MAX_PROMPT_LENGTH}文字以内でお願いします。`
-        });
-        return;
-      }
-
-      if (!overridePrompt) {
-        el.promptInput.value = "";
-      }
-
-      appendUserMessage(rawPrompt);
-      const thinking = createThinkingCard();
-      state.busy = true;
-      el.sendBtn.disabled = true;
-
-      try {
-        const { httpStatus, data } = await callApiPost({
-          sessionToken: state.sessionToken,
-          mode: state.mode,
-          scope: el.scopeSelect.value,
-          prompt: rawPrompt
-        });
-
-        thinking.remove();
-
-        if (httpStatus === 401 || data.authStatus === "logged_out") {
-          setAuthState("logged_out");
-          showAuthError("セッションの有効期限が切れました。再度ログインしてください。");
-          return;
-        }
-
-        if (httpStatus === 403 || data.authStatus === "forbidden") {
-          setAuthState("forbidden");
-          return;
-        }
-
-        if (httpStatus === 429) {
-          appendAssistantMessage({
-            title: "利用制限（Rate Limit）",
-            answer: "短時間の連続送信制限に達しました。少し時間をおいてからお試しください。"
-          });
-          return;
-        }
-
-        if (httpStatus < 200 || httpStatus >= 300 || data.error) {
-          const baseErr = data.error || "回答の生成に失敗しました。時間をおいて再度お試しください。";
-          const detailText = data.detail ? `\n詳細: ${data.detail}` : "";
-          appendAssistantMessage({
-            title: "エラー",
-            answer: `${baseErr}${detailText}`
-          });
-          return;
-        }
-
-        const answerText = data.answer || data.result || "応答が空でした。";
-        const titleText = data.title || `ANIMOS AI (${state.mode.toUpperCase()})`;
-        const sources = Array.isArray(data.sources) ? data.sources : [];
-
-        appendAssistantMessage({
-          title: titleText,
-          answer: answerText,
-          sources
-        });
-
-        state.history.unshift({
-          timestamp: new Date().toISOString(),
-          title: rawPrompt.slice(0, 36),
-          prompt: rawPrompt,
-          answer: answerText,
-          mode: state.mode,
-          time: formatNowTime()
-        });
-        state.history = state.history.slice(0, CONFIG.MAX_HISTORY_ITEMS);
-        saveLocalHistory();
-        renderHistory();
-      } catch (_) {
-        thinking.remove();
-        appendAssistantMessage({
-          title: "通信エラー",
-          answer: "サーバーとの通信に失敗しました。ネットワーク接続をご確認ください。"
-        });
-      } finally {
-        state.busy = false;
-        el.sendBtn.disabled = false;
-      }
-    }
-
     function bindEvents() {
       el.toggleRailBtn.addEventListener("click", () => {
         setRailCollapsed(!el.rail.classList.contains("collapsed"));
       });
 
-      if (el.closeRailBtn) {
-        el.closeRailBtn.addEventListener("click", () => {
-          setRailCollapsed(true);
-        });
-      }
+      el.closeRailBtn.addEventListener("click", () => {
+        setRailCollapsed(true);
+      });
 
       el.railBackdrop.addEventListener("click", () => {
         setRailCollapsed(true);
@@ -3085,20 +2995,14 @@
 
       window.addEventListener("resize", () => {
         syncRailBackdrop();
-        if (state.authStatus === "logged_out" && state.authTab === "login" && state.loginMethod === "google") {
-          renderDirectGoogleButton();
-        }
-        if (state.authStatus === "pending_2fa" && state.tfaMethod === "google") {
-          renderGoogleButton();
-        }
       });
 
       el.newChatBtn.addEventListener("click", () => {
         closeAccountSettingsView();
         el.threadList.innerHTML = "";
         el.promptInput.value = "";
-        closeRailOnMobile();
         el.promptInput.focus();
+        closeRailOnMobile();
       });
 
       el.reloadLogsBtn.addEventListener("click", () => {
@@ -3117,81 +3021,87 @@
 
       el.tabLogin.addEventListener("click", () => setAuthTab("login"));
       el.tabRegister.addEventListener("click", () => setAuthTab("register"));
+
       document.querySelectorAll("[data-login-method]").forEach((btn) => {
         btn.addEventListener("click", () => setDirectLoginMethod(btn.dataset.loginMethod));
       });
-      el.authForm.addEventListener("submit", handleAuthSubmit);
 
-      el.directLineLoginBtn.addEventListener("click", startDirectLineLogin);
+      el.authForm.addEventListener("submit", handleAuthSubmit);
+      el.directLineLoginBtn.addEventListener("click", handleDirectLineLogin);
       el.sendDirectEmailCodeBtn.addEventListener("click", handleSendDirectEmailCode);
       el.verifyDirectEmailCodeBtn.addEventListener("click", handleVerifyDirectEmailCode);
-      el.directEmailCodeInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          handleVerifyDirectEmailCode();
-        }
-      });
 
       document.querySelectorAll("[data-tfa-method]").forEach((btn) => {
         btn.addEventListener("click", () => setTwoFactorMethod(btn.dataset.tfaMethod));
       });
 
-      el.lineTwoFactorBtn.addEventListener("click", startLineTwoFactor);
-      el.twoFactorResendBtn.addEventListener("click", handleSendEmailCode);
+      el.lineTwoFactorBtn.addEventListener("click", handleLineTwoFactor);
+      el.twoFactorResendBtn.addEventListener("click", handleSendOrResendEmailCode);
       el.twoFactorSubmitBtn.addEventListener("click", handleVerifyEmailCode);
-      el.twoFactorCode.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          handleVerifyEmailCode();
-        }
-      });
+      el.twoFactorBackBtn.addEventListener("click", () => setAuthState("logged_out"));
+      el.retryAuthBtn.addEventListener("click", () => setAuthState("logged_out"));
+      el.logoutBtn.addEventListener("click", handleLogout);
 
-      el.twoFactorBackBtn.addEventListener("click", () => {
-        setAuthState("logged_out");
-      });
-
-      el.logoutBtn.addEventListener("click", () => {
-        setAuthState("logged_out");
-      });
-
-      el.retryAuthBtn.addEventListener("click", () => {
-        setAuthState("logged_out");
-      });
-
-      document.querySelectorAll(".nav-item[data-mode], .mode-tab[data-mode]").forEach((btn) => {
+      document.querySelectorAll("[data-mode]").forEach((btn) => {
         btn.addEventListener("click", () => {
           setMode(btn.dataset.mode);
-          if (btn.classList.contains("nav-item")) {
-            closeAccountSettingsView();
-            closeRailOnMobile();
-          }
+          closeRailOnMobile();
         });
       });
 
       document.querySelectorAll("[data-chip-prompt]").forEach((chip) => {
         chip.addEventListener("click", () => {
-          const prompt = chip.getAttribute("data-chip-prompt") || "";
-          const mode = chip.getAttribute("data-chip-mode") || state.mode;
-          handleSendPrompt(prompt, mode);
+          const prompt = chip.dataset.chipPrompt || "";
+          const chipMode = chip.dataset.chipMode || state.mode;
+          sendPrompt(prompt, chipMode);
         });
       });
 
-      el.sendBtn.addEventListener("click", () => handleSendPrompt());
+      el.historyList.addEventListener("click", (e) => {
+        const delBtn = e.target.closest("[data-history-delete]");
+        if (delBtn) {
+          e.stopPropagation();
+          const delIdx = Number(delBtn.dataset.historyDelete);
+          if (!Number.isNaN(delIdx)) {
+            deleteSingleHistory(delIdx);
+          }
+          return;
+        }
+
+        const itemBtn = e.target.closest("[data-history-index]");
+        if (!itemBtn) return;
+        const idx = Number(itemBtn.dataset.historyIndex);
+        const item = state.history[idx];
+        if (!item) return;
+        closeAccountSettingsView();
+        setMode(item.mode || "faq");
+        el.threadList.innerHTML = "";
+        appendUserMessage(item.prompt, item.time || "");
+        appendAssistantMessage({
+          answer: item.answer,
+          mode: item.mode || "faq",
+          timeStr: item.time || ""
+        });
+        closeRailOnMobile();
+      });
+
+      el.sendBtn.addEventListener("click", () => sendPrompt());
 
       el.promptInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
           e.preventDefault();
-          handleSendPrompt();
+          sendPrompt();
         }
       });
     }
 
     state.history = loadLocalHistory();
     applyInitialRailState();
-    bindEvents();
-    setAuthTab("login");
     renderHistory();
-    verifySessionOnLoad();
+    setAuthTab("login");
+    setTwoFactorMethod("line");
+    bindEvents();
+    checkSessionOnLoad();
   </script>
 </body>
 </html>
